@@ -2,7 +2,6 @@ import {
   "thy1016/moongard",
   "thy1016/moongard/memstore",
   "cc06b/mooncry/lib",
-  "moonbitlang/async",
 }
 
 pkgtype(kind: "executable")
