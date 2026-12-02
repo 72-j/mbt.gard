@@ -10,6 +10,12 @@
 - **模块更名** `thy1016/moongrd` → `thy1016/moongard`（旧名弃用,不再发版）。
   **Breaking**:导入路径与 `@moongard` 限定名随名——消费方改 import 路径
   与限定前缀即可,其余 API 面不变;代码逻辑零变更。
+  **沿革补记（2026-12-02）**:旧名墓碑发版收官——`thy1016/moongrd` 补发
+  0.1.3（README 全文换更名启事 + 一枚 `deprecated_migrate_notice` 壳
+  fn,deps 清零摘 async/mooncry 旧钉）;registry 页 latest 徽章即启事,
+  `moon add thy1016/moongrd` 落启事本体引导迁移,生态零依赖
+  （dependents:[]）零破坏。0.1.2 中间版（零包壳）registry 构建门判
+  failed 留史无碍（add 默认取 latest）。本仓面不受累。
 
 ## 0.1.1（2026-10-26）
 
