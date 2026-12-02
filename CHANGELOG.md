@@ -15,7 +15,10 @@
   fn,deps 清零摘 async/mooncry 旧钉）;registry 页 latest 徽章即启事,
   `moon add thy1016/moongrd` 落启事本体引导迁移,生态零依赖
   （dependents:[]）零破坏。0.1.2 中间版（零包壳）registry 构建门判
-  failed 留史无碍（add 默认取 latest）。本仓面不受累。
+  failed 留史无碍（add 默认取 latest）。**全版本弃用旗（0.1.0–0.1.3）
+  经 `moon deprecate --reason` 落地（2026-12-02）**——解析面（含传递
+  依赖）警告在册、`moon view --versions` 理由可读、`--undo` 可逆。
+  本仓面不受累。
 
 ## 0.1.1（2026-10-26）
 
