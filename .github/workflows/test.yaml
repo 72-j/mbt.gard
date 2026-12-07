@@ -9,8 +9,14 @@
 name: Test
 
 on:
+  # 触发面收紧(2026-12-08,承 jsonld fbe236f 先例):push 限 branches——tag 推送
+  # 天然不匹配即不触发,根除「旧 tag 重推再 CI 撞新链」假红类(tag 指向的
+  # commit 已被 master 推送腿覆盖,tag 腿纯冗余);手跑备用 workflow_dispatch。
   push:
+    branches:
+      - "**"
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
