@@ -49,7 +49,17 @@ runs:
         # 本地 gate.sh 全套件绿同版）；偏差只警告，不阻塞。
         known_good="0.1.20261028"
         installed="$(moon --version | head -n 1 | awk '{print $2}')"
-        if [ "$installed" != "$known_good" ]; then
-          echo "::warning::MoonBit $installed ≠ 已知良好 $known_good——先本地复跑 check/test 再按需更新本 action"
+        # 绊线语义(2026-12-25 收窄,jsonld 97116ef 族先例):latest 通道本随官方
+        # 前行,runner 装新版是常态而非漂移——仅「旧于已知良好」=链回退才报警;
+        # 前行走 notice(族面按需复验后更新 known_good)。
+        if [ "$installed" = "$known_good" ]; then
+          echo "MoonBit = 已知良好 $known_good ✓"
+        else
+          oldest="$(printf '%s\n%s\n' "$installed" "$known_good" | sort -V | head -n 1)"
+          if [ "$oldest" = "$installed" ]; then
+            echo "::warning::MoonBit $installed 旧于已知良好 $known_good——链回退报警:先本地复跑 check/test 再按需更新本 action"
+          else
+            echo "::notice::MoonBit $installed 已越过已知良好 $known_good——例常 latest 前行;族面按需复验后更新本值"
+          fi
         fi
         moon update
