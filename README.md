@@ -36,7 +36,7 @@ Guardian 式认证管道框架(MoonBit):access/refresh 双 token 旋转与四段
 ## 安装
 
 ```bash
-moon add thy1016/moongard
+moon add thy1016/moongard@0.1.2
 ```
 
 消费包 `moon.pkg` 按需添加 import:`thy1016/moongard`(`@moongard`),
