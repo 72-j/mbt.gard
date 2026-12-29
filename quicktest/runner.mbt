@@ -62,7 +62,7 @@ fn coverage_gate_config() -> @qcs.RunConfig {
     ..quick_run_config(),
     cases: 1,
     max_commands: 200,
-    required_labels: ["resp:continue"],
+    required_labels: ["resp:Continue"],
     required_command_names: ["Seed", "Rotate", "ReplayOld", "Forge"],
   }
 }
@@ -95,7 +95,7 @@ test "quick random check passes" {
 }
 
 ///|
-test "quick coverage gate: 长跑见证 Seed/Rotate/ReplayOld/Forge 与 resp:continue" {
+test "quick coverage gate: 长跑见证 Seed/Rotate/ReplayOld/Forge 与 resp:Continue" {
   let result = run_random_check(config=coverage_gate_config())
   match result {
     Ok(report) => assert_true(report.cases_run > 0)

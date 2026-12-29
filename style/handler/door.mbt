@@ -1,4 +1,4 @@
-// handler.mbt — 回调方言(初级面):具名回调 trait + mount 挂载
+// door.mbt — 回调方言(初级面):具名回调 trait + mount 挂载
 //
 // 型(进阶正门)= Guard::new 泛型钩子(核心包);本包 = 方言面:
 // 实现三个具名回调(admit/dispatch/audit,sub:String + Json 进出,

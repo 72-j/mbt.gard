@@ -103,7 +103,7 @@ handler.swap_dispatch(
   (verify/revocation/resolve/dispatch 各一)。
 - 陌生人一罐:`admit` false → `Err(Unresolved(sub))`,且 dispatch 不曾
   到场(audit 只有三行)。
-- 参考实作:`style/handler/handler_test.mbt` 与 `stock_test.mbt`。
+- 参考实作:`style/handler/door_test.mbt` 与 `stock_test.mbt`。
 
 ## 下一步
 

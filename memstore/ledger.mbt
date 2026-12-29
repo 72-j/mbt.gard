@@ -1,4 +1,4 @@
-// memstore.mbt — 内存账本:refresh 族谱 + 吊销表(G1;测试与单机用,
+// ledger.mbt — 内存账本:refresh 族谱 + 吊销表(G1;测试与单机用,
 // 生产存储按 trait 自带 CouchDB/redis 实现)
 
 ///|

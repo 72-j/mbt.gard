@@ -70,7 +70,7 @@ fn quick_state_machine(
     label=(_model, _command, response) => {
       match response {
         Error(_) => ["resp:error"]
-        _ => ["resp:continue"]
+        _ => ["resp:Continue"]
       }
     },
     command_name~,
