@@ -198,8 +198,8 @@ GuardErr    Verify(内含) · Revoked · Unresolved(sub)
 | 校验序、线形格式、Claims 形状、旋转策略 | **钉死**(安全语义) |
 
 已知边界(0.x):记录层钉 AES-GCM(ChaCha20 换挡 = trait 位,需求触发);
-rekey 留接口未实现;Ed25519 Signer 备位未落;未经独立安全审计——公网
-部署请配合信道层 PFS 并自行评审。
+rekey 留接口未实现;Ed25519 Signer 未随 adapter 出厂(signer_swap 示例内
+有自建演示);未经独立安全审计——公网部署请配合信道层 PFS 并自行评审。
 
 ## 测试与验证
 

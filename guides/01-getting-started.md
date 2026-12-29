@@ -32,7 +32,8 @@ let signer : &@moongard.Signer = @mooncry.HmacSha256Signer::new(
 ## 3. 发一张 access 票
 
 ```moonbit
-// 时间与 jti 由你注入(核心零时钟零随机;生产用真钟 + CSPRNG)
+// 时间与 jti 由你注入(核心零时钟零随机;生产用真钟 + CSPRNG);
+// now_ms() = 毫秒时间戳,代指你自己的钟
 let token = @moongard.issue(
   config,
   signer,
@@ -52,7 +53,7 @@ let door = @handler.mount(
   config=config,
   signer=signer,
   revocations=@memstore.MemRevocationStore::new(),
-  handler,
+  handler=handler,
 )
 ```
 
