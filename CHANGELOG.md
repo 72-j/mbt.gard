@@ -20,13 +20,21 @@
 - **文档修正**(孵化评审):README/guides 示例 `DoorHandler` 限定名归位
   `@handler`(trait 住 style/handler 包);README 测试数对齐现值;
   spec D-G4 段名对齐实现(verify→revocation→resolve→dispatch);
-  README 安装钉补全。
+  README 安装钉补全 + 注册表页链接。
+- **内务**(孵化评审三档):quicktest 响应标签拼写归位生成器正典
+  `resp:Continue`(手维护面曾小写,与兄弟仓不一);文件名去包名复读——
+  `memstore/memstore.mbt`→`ledger.mbt`、`style/handler/handler.mbt`→
+  `door.mbt`(配对测试件随改);`quicktest/system.mbt` 生成标记补
+  「手维护」后缀(types.mbt 同款诚实形)。
 
 ### CI
 
 - 立户 GitHub Actions:static(check --deny-warn + .mbti 漂移门)+
   3 OS × wasm/native 测试矩阵;触发面收紧(push 限 branches)与
   工具链绊线语义收窄(仅链回退告警)。
+- 补两步静态门:`moon fmt --check` 与文档门 `ci/docs-check.sh`
+  (guides 四底线:恰一 H1 / 相对链接零死链 / kebab-case 命名 / 索引
+  覆盖无孤岛;README 与 spec 同入链接扫描);workflow 头注去日期沿革帧。
 
 ## 0.1.2（2026-10-27）
 

@@ -3,14 +3,11 @@
 #   · test（3 OS 矩阵）：test --deny-warn 的 wasm + native 双档。
 #   · 工具链安装集中到 .github/actions/setup-moon；门纪律：每门一步、
 #     不串命令、禁 continue-on-error / || true。
-#   · 口径沿革：2026-11-01 二役债清——examples/测试件 15 处 [0067] 清零
-#     （现工具链 sync 字面量可协变进 async 槽,坑账 #4 已被演进治愈）。
 name: Test
 
 on:
-  # 触发面收紧(2026-12-08,承 jsonld fbe236f 先例):push 限 branches——tag 推送
-  # 天然不匹配即不触发,根除「旧 tag 重推再 CI 撞新链」假红类(tag 指向的
-  # commit 已被 master 推送腿覆盖,tag 腿纯冗余);手跑备用 workflow_dispatch。
+  # 触发面:push 限 branches——tag 推送天然不匹配即不触发,根除「旧 tag 重推
+  # 再 CI 撞新链」假红类(tag 腿纯冗余);手跑备用 workflow_dispatch。
   push:
     branches:
       - "**"
@@ -38,6 +35,12 @@ jobs:
 
       - name: 静态门 · check --deny-warn
         run: moon check --deny-warn
+
+      - name: 静态门 · fmt --check
+        run: moon fmt --check
+
+      - name: 静态门 · 文档门（ci/docs-check.sh）
+        run: sh ci/docs-check.sh
 
       - name: 门·.mbti 漂移
         run: |
