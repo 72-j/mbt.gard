@@ -3,6 +3,31 @@
 本文件记录 MoonGard 的显著变更。格式参照 Keep a Changelog;
 版本遵循语义化版本(0.x 为实验期,API 仍可能随反馈调整)。
 
+## 0.1.3（2026-12-29）
+
+### Added
+
+- **quicktest 守恒律机**(性质测试面):会话族四口径守恒——链长守恒 /
+  used 数守恒 / 死族全撤 / 伪造不动账;固定脚本 + 随机 60 例 + 单例
+  200 步覆盖门。测试数 38 → 51。纯测试面,公开 API 零变化。
+
+### Changed
+
+- **工具链语法迁移**:derive 尾形 → `#derive` 头属性形(7 件)、.mbti
+  头行再生(9 件)——工具链演进涟漪,接口面 0 行差。
+- `moon.mod` `repository` 更名修正:mbt.grd → mbt.gard(0.1.2 发版
+  时点的旧名残笔)。
+- **文档修正**(孵化评审):README/guides 示例 `DoorHandler` 限定名归位
+  `@handler`(trait 住 style/handler 包);README 测试数对齐现值;
+  spec D-G4 段名对齐实现(verify→revocation→resolve→dispatch);
+  README 安装钉补全。
+
+### CI
+
+- 立户 GitHub Actions:static(check --deny-warn + .mbti 漂移门)+
+  3 OS × wasm/native 测试矩阵;触发面收紧(push 限 branches)与
+  工具链绊线语义收窄(仅链回退告警)。
+
 ## 0.1.2（2026-10-27）
 
 ### Changed

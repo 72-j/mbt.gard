@@ -17,7 +17,7 @@ Guardian 式认证管道框架(MoonBit):access/refresh 双 token 旋转与四段
 | `thy1016/moongard/style/handler` | 回调方言(具名回调,免写 async) |
 | `thy1016/moongard/adapter/mooncry` | 真加密面(HMAC-SHA256 / AES-GCM) |
 
-**状态**:0.1.2。0.x 实验期,API 仍可能随反馈调整;未经独立安全审计。
+**状态**:0.1.3。0.x 实验期,API 仍可能随反馈调整;未经独立安全审计。
 设计决策表(D-G1~G20)见 [spec.md](spec.md)。
 
 ## 特性
@@ -36,7 +36,7 @@ Guardian 式认证管道框架(MoonBit):access/refresh 双 token 旋转与四段
 ## 安装
 
 ```bash
-moon add thy1016/moongard@0.1.2
+moon add thy1016/moongard@0.1.3
 ```
 
 消费包 `moon.pkg` 按需添加 import:`thy1016/moongard`(`@moongard`),
