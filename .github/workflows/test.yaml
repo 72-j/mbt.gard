@@ -54,6 +54,9 @@ jobs:
 
   test:
     name: Test (${{ matrix.os }})
+    # 已知平台 flakes:macOS arm64 托管 runner 容量不足时,该作业 0 步即被取消
+    # (注解 "not acquired by Runner of type hosted" + "capacity constraints")——
+    # 平台侧非仓内病,Re-run 即愈;Linux/Windows/static 不受累(fail-fast 已关)。
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
