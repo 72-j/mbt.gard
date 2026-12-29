@@ -4,8 +4,7 @@
 #   · 工具链安装集中到 .github/actions/setup-moon；门纪律：每门一步、
 #     不串命令、禁 continue-on-error / || true。
 #   · 口径沿革：2026-11-01 二役债清——examples/测试件 15 处 [0067] 清零
-#     （现工具链 sync 字面量可协变进 async 槽,坑账 #4 已被演进治愈）,
-#     本文件与 gate.sh 同步升 deny-warn 档。
+#     （现工具链 sync 字面量可协变进 async 槽,坑账 #4 已被演进治愈）。
 name: Test
 
 on:

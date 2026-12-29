@@ -84,7 +84,7 @@ adapter(D-G6 同构)——YAGNI,不预铺。
 | D-G1 | 核心包零外部依赖:transport / storage / crypto-impl 三不进;依赖只在 adapter 与消费方 |
 | D-G2 | 时间注入纯函数化:`now : Int64` 参数进,核心不读钟 |
 | D-G3 | refresh 旋转一次性作废;已用 refresh 再现 = 重放,自动撤全族 |
-| D-G4 | 四段管线 verify→resolve→dispatch→audit,段间纯值,拒绝短路带原因 |
+| D-G4 | 四段管线 verify→revocation→resolve→dispatch,段段审计,段间纯值,拒绝短路带原因 |
 | D-G5 | allowed_drift 配置化,默认 5000ms;构造期注入,无全局无环境变量 |
 | D-G6 | Signer / Cipher trait 在核心,实现在 adapter/mooncry;核心不 import mooncry |
 | D-G7 | 安全信道(PSK-CR / HKDF / GCM seq-IV / 滑窗)不进本框架,住 moonkcp secchan |

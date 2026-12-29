@@ -73,9 +73,9 @@ match @moongard.verify_for(config, signer, now, access.token, @moongard.TokenTyp
 req/resp 走 Json,全程不写 async:
 
 ```moonbit
-pub impl DoorHandler for MyDoor with admit(self : MyDoor, sub : String) -> Bool { ... }
-pub impl DoorHandler for MyDoor with dispatch(self : MyDoor, sub : String, req : Json) -> Json { ... }
-pub impl DoorHandler for MyDoor with audit(self : MyDoor, e : @moongard.AuditEvent) -> Unit { ... }
+pub impl @handler.DoorHandler for MyDoor with admit(self : MyDoor, sub : String) -> Bool { ... }
+pub impl @handler.DoorHandler for MyDoor with dispatch(self : MyDoor, sub : String, req : Json) -> Json { ... }
+pub impl @handler.DoorHandler for MyDoor with audit(self : MyDoor, e : @moongard.AuditEvent) -> Unit { ... }
 
 let door = @handler.mount(config=config, signer=signer,
                           revocations=revocations, handler=my_door)
@@ -203,7 +203,7 @@ rekey 留接口未实现;Ed25519 Signer 备位未落;未经独立安全审计—
 ## 测试与验证
 
 ```bash
-moon test --target native        # 38 项测试
+moon test --target native        # 51 项测试
 ```
 
 覆盖 token 核线形边界、旋转与账本、四段管线、回调方言与换装;含
