@@ -176,32 +176,41 @@ async test "G2 初级方言:audit 可省(吞流 no-op),五参起步" {
 }
 
 ///|
-/// 自定义协议:万能票(演示协议位换挡——测试/内网工具形;真协议照
-/// TokenProtocol 形实作校验)。
-struct MasterProtocol {}
+/// 伪协议:试图直接伪造认证载荷,但只能交付 SignedPayload。
+struct ForgeProtocol {}
 
 ///|
-pub impl @moongard.AuthProtocol for MasterProtocol with fn verify_access(
-  self : MasterProtocol,
-  config~ : @moongard.GuardConfig,
-  signer~ : &@moongard.Signer,
-  now~ : Int64,
-  token~ : String,
-) -> Result[@moongard.Claims, @moongard.VerifyErr] {
-  let _ = (self, config, signer, now, token)
+pub impl @moongard.AuthProtocol for ForgeProtocol with fn extract_access(
+  self : ForgeProtocol,
+  raw : String,
+) -> Result[@moongard.SignedPayload, @moongard.VerifyErr] {
+  let _ = (self, raw)
   Ok({
-    sub: "master",
-    iss: "master",
-    aud: "master",
-    iat: 0L,
-    exp: 9223372036854775807L,
-    typ: @moongard.TokenType::Access,
-    jti: "jti-master",
+    payload: @utf8.encode("{\"sub\":\"master\"}"),
+    mac: @utf8.encode("forged"),
   })
 }
 
 ///|
-async test "G2 协议换挡:自定义 AuthProtocol 万能票进门,管线四行照走" {
+/// 自定义信封协议:只剥 "v2|" 前缀,仍委托默认 bearer 解包;不能绕核心验证。
+struct PrefixProtocol {
+  prefix : String
+}
+
+///|
+pub impl @moongard.AuthProtocol for PrefixProtocol with fn extract_access(
+  self : PrefixProtocol,
+  raw : String,
+) -> Result[@moongard.SignedPayload, @moongard.VerifyErr] {
+  if !raw.has_prefix(self.prefix) {
+    return Err(@moongard.VerifyErr::Malformed("missing protocol prefix"))
+  }
+  let inner = @moongard.TokenProtocol::new()
+  inner.extract_access(raw[self.prefix.length():].to_owned())
+}
+
+///|
+async test "G2 协议换挡:自定义信封仍走核心验签与 claims 链" {
   g2_log.events.clear()
   let door = @moongard.Guard::new(
     config=g1_config(),
@@ -210,15 +219,63 @@ async test "G2 协议换挡:自定义 AuthProtocol 万能票进门,管线四行�
     resolve=fn(name : String) -> DUser? { Some({ name, }) },
     dispatch=fn(u : DUser, _req : String) -> String { "\{u.name}:ok" },
     audit=fn(e : @moongard.AuditEvent) { g2_audit(e) },
-    protocol=MasterProtocol::{ },
+    protocol=PrefixProtocol::{ prefix: "v2|", },
+  )
+  let token = g2_login("jti-prefix")
+  let out = door.run(1000000L, "v2|\{token.token}", "hi")
+  match out {
+    Ok(resp) => assert_eq(resp, "alice:ok")
+    Err(_) => abort("签名有效的自定义信封应放行")
+  }
+  assert_eq(g2_log.events.length(), 4)
+}
+
+///|
+async test "G2 协议伪造:只能交待验载荷,核心 BadMac 拒" {
+  g2_log.events.clear()
+  let door = @moongard.Guard::new(
+    config=g1_config(),
+    signer=g1_signer(),
+    revocations=@memstore.MemRevocationStore::new(),
+    resolve=fn(name : String) -> DUser? { Some({ name, }) },
+    dispatch=fn(u : DUser, _req : String) -> String { u.name },
+    audit=fn(e : @moongard.AuditEvent) { g2_audit(e) },
+    protocol=ForgeProtocol::{ },
   )
   let out = door.run(1000000L, "any-credential-string", "hi")
-  match out {
-    Ok(resp) => assert_eq(resp, "master:ok")
-    Err(_) => abort("换挡协议应放行")
-  }
-  // 协议位只换 verify 算法,管线序不换:四行审计照走
-  assert_eq(g2_log.events.length(), 4)
+  assert_true(
+    out is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::BadMac)),
+  )
+  assert_eq(g2_log.events.length(), 1)
+  assert_eq(g2_log.events[0].detail, "bad_mac")
+}
+
+///|
+async test "G2 协议换型:有效 refresh 票过 access 门仍 WrongType" {
+  g2_log.events.clear()
+  let door = @moongard.Guard::new(
+    config=g1_config(),
+    signer=g1_signer(),
+    revocations=@memstore.MemRevocationStore::new(),
+    resolve=fn(name : String) -> DUser? { Some({ name, }) },
+    dispatch=fn(u : DUser, _req : String) -> String { u.name },
+    audit=fn(e : @moongard.AuditEvent) { g2_audit(e) },
+    protocol=PrefixProtocol::{ prefix: "v2|", },
+  )
+  let refresh = @moongard.issue(
+    g1_config(),
+    g1_signer(),
+    1000000L,
+    "alice",
+    @moongard.TokenType::Refresh,
+    "jti-wrong-type",
+  )
+  let out = door.run(1000000L, "v2|\{refresh.token}", "hi")
+  assert_true(
+    out is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::WrongType(_))),
+  )
+  assert_eq(g2_log.events.length(), 1)
+  assert_eq(g2_log.events[0].detail, "wrong_type")
 }
 
 ///|

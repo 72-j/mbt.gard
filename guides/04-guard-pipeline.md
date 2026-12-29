@@ -45,30 +45,33 @@ let resp = door.run(now_ms(), access_token, req)  // 泛型 TReq/TResp 任意
 | `Revoked` | revocation | 票在吊销表(登出/紧急下线) |
 | `Unresolved(sub)` | resolve | 主体装载失败(查无此人) |
 
-## 协议换挡(AuthProtocol)
+## 认证信封换挡(AuthProtocol)
 
-缺省协议 = bearer token(核心 `TokenProtocol`)。换认证协议 = 实现
-trait,构造时挂上;**校验序与短路逻辑不变**:
+缺省协议 = bearer token(核心 `TokenProtocol`)。换认证信封 = 实现
+trait,构造时挂上;**协议只能交付待验 payload/mac,不能直接返回 Claims**:
 
 ```moonbit
 pub(open) trait AuthProtocol {
-  async fn verify_access(
+  async fn extract_access(
     self : Self,
-    config~ : GuardConfig,
-    signer~ : &Signer,
-    now~ : Int64,
-    token~ : String,
-  ) -> Result[Claims, VerifyErr]
+    raw : String,
+  ) -> Result[SignedPayload, VerifyErr]
 }
 
-// 例:内网工具的固定口令协议(测试/演示形;生产请走 TokenProtocol + 强钥)
-pub impl AuthProtocol for SharedSecretProtocol with verify_access(...) {
-  // 你的校验逻辑;返回定型 Claims 即视为认证通过
+// 例:自定义 "v2|token" 信封,只剥前缀并解出 payload/mac
+pub impl AuthProtocol for PrefixProtocol with extract_access(self, raw) {
+  let token = strip_v2_prefix(raw)
+  decode_to_signed_payload(token) // SignedPayload{ payload, mac }
 }
 ```
 
-注意:协议在**构造期钉死**,不做运行时协商(降级攻击面);refresh
-旋转属 bearer token 协议的续命面,换协议时续命策略由你的协议自带。
+Guard 随即将 `SignedPayload` 送入核心固定链:`Signer.verify → claims
+解析 → iss/aud → 时间窗 → typ == Access`。协议不能跳过或提前认定 Claims。
+`Signer` 本身仍是可信实现;恶意 Signer 可以自行放行,框架不承诺阻止可信
+计算基主动作恶。
+
+注意:协议在**构造期钉死**,不做运行时协商(降级攻击面);refresh 旋转
+不属于 `AuthProtocol`。换信封不改变续命策略。
 
 ## 与回调方言的关系
 

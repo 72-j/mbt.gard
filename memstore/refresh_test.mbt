@@ -47,6 +47,67 @@ fn g1_signer() -> &@moongard.Signer {
 }
 
 ///|
+/// 旋转核观察口:只计四个端口调用,不改 MemRefreshStore 语义。
+struct CountingStore {
+  inner : @memstore.MemRefreshStore
+  mut gets : Int32
+  mut rotates : Int32
+  mut puts : Int32
+  mut revokes : Int32
+}
+
+///|
+fn CountingStore::new() -> CountingStore {
+  {
+    inner: @memstore.MemRefreshStore::new(),
+    gets: 0,
+    rotates: 0,
+    puts: 0,
+    revokes: 0,
+  }
+}
+
+///|
+pub impl @moongard.RefreshStore for CountingStore with fn put(
+  self,
+  jti : String,
+  record : @moongard.RefreshRecord,
+) -> Unit {
+  self.puts += 1
+  self.inner.put(jti, record)
+}
+
+///|
+pub impl @moongard.RefreshStore for CountingStore with fn get(
+  self,
+  jti : String,
+) -> @moongard.RefreshRecord? {
+  self.gets += 1
+  self.inner.get(jti)
+}
+
+///|
+pub impl @moongard.RefreshStore for CountingStore with fn rotate(
+  self,
+  old_jti : String,
+  next_jti : String,
+  issued_at : Int64,
+  expires_at : Int64,
+) -> @moongard.RotateOutcome {
+  self.rotates += 1
+  self.inner.rotate(old_jti, next_jti, issued_at, expires_at)
+}
+
+///|
+pub impl @moongard.RefreshStore for CountingStore with fn revoke_family(
+  self,
+  family_id : String,
+) -> Unit {
+  self.revokes += 1
+  self.inner.revoke_family(family_id)
+}
+
+///|
 /// 登录造族:发 refresh 票并入账(family/jti 由测方注入)。
 fn login(
   store : &@moongard.RefreshStore,
@@ -289,19 +350,23 @@ test "G1 显式吊销:revoked 位直拒" {
 }
 
 ///|
-test "G1 账本基操:mark_used/revoke_family/sweep" {
+test "G1 账本基操:原子 rotate/revoke_family/sweep" {
   let mem = @memstore.MemRefreshStore::new()
   let store : &@moongard.RefreshStore = mem
   let _ = login(store, "fam1", "jti-1")
   let _ = login(store, "fam1", "jti-2")
   let _ = login(store, "fam2", "jti-3")
-  // 定点 mark_used 不伤同族
-  store.mark_used("jti-1")
+  // 原子 rotate 消费旧票并添后继,不伤同族其他记录
+  match store.rotate("jti-1", "jti-1-next", 1000001L, 1600000L) {
+    Rotated(_) => ()
+    _ => abort("rotate 应返回 Rotated")
+  }
   let r1 = match store.get("jti-1") {
     Some(r) => r
     None => abort("jti-1 应在")
   }
   assert_true(r1.used)
+  assert_true(store.get("jti-1-next") is Some(_))
   let r2 = match store.get("jti-2") {
     Some(r) => r
     None => abort("jti-2 应在")
@@ -319,8 +384,60 @@ test "G1 账本基操:mark_used/revoke_family/sweep" {
     None => abort("jti-3 应在")
   }
   assert_false(r3.revoked)
-  // sweep 清过期:三记录全在 1600000 过期
+  // sweep 清过期:三张初始票与一张后继票都到界
   assert_eq(mem.sweep(1600000L), 0)
-  assert_eq(mem.sweep(1600001L), 3)
+  assert_eq(mem.sweep(1600001L), 4)
   assert_true(store.get("jti-1") is None)
+}
+
+///|
+test "G1 后继 jti 碰撞:零消费、零覆盖" {
+  let store : &@moongard.RefreshStore = @memstore.MemRefreshStore::new()
+  let first = login(store, "fam1", "jti-1")
+  let _ = login(store, "fam2", "jti-taken")
+  match
+    @moongard.refresh(
+      g1_config(),
+      g1_signer(),
+      store,
+      1000001L,
+      first.token,
+      "jti-taken",
+    ) {
+    Err(@moongard.RefreshErr::NextCollision) => ()
+    _ => abort("应报 NextCollision")
+  }
+  let old = match store.get("jti-1") {
+    Some(r) => r
+    None => abort("jti-1 应在")
+  }
+  assert_false(old.used)
+  assert_false(old.revoked)
+  let taken = match store.get("jti-taken") {
+    Some(r) => r
+    None => abort("既有后继名记录应在")
+  }
+  assert_eq(taken.family_id, "fam2")
+  assert_false(taken.used)
+}
+
+///|
+test "G1 旋转核只走一次原子端口" {
+  let spy = CountingStore::new()
+  let store : &@moongard.RefreshStore = spy
+  let first = login(store, "fam1", "jti-port")
+  spy.puts = 0
+  let rotated = @moongard.refresh(
+    g1_config(),
+    g1_signer(),
+    store,
+    1000001L,
+    first.token,
+    "jti-port-next",
+  )
+  assert_true(rotated is Ok(_))
+  assert_eq(spy.rotates, 1)
+  assert_eq(spy.gets, 0)
+  assert_eq(spy.puts, 0)
+  assert_eq(spy.revokes, 0)
 }

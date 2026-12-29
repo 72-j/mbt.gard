@@ -49,9 +49,10 @@ access 短命、refresh 长命。access 过期后拿 refresh 换发,**旧 refres
 ```moonbit
 match @moongard.refresh(config, signer, store, now, refresh_token, next_jti) {
   Ok(r) => {
-    // r.refresh:新 refresh 票(记得 store.put 入账由 refresh 内部完成)
+    // r.refresh:新 refresh 票;旧票消费与后继入账已由 store.rotate 原子完成
     // access 用 issue(config, signer, now, r.sub, Access, 新 jti) 另发
   }
+  Err(@moongard.RefreshErr::NextCollision) => // next_jti 已占用,旧票未消费
   Err(@moongard.RefreshErr::Verify(Expired(_))) => // refresh 也过期了:回握手重登录
   Err(e) => // 其他拒
 }
@@ -59,8 +60,9 @@ match @moongard.refresh(config, signer, store, now, refresh_token, next_jti) {
 
 ## 重放检测与撤全族
 
-已 used 的 refresh 再次出现 = **被盗信号**,框架自动 `revoke_family`——
-该族所有 refresh(含最新那张)一并作废:
+已 used 的 refresh 再次出现 = **被盗信号**。存储层的单次原子
+`rotate` 在该分支内撤 refresh family——该族所有 refresh(含最新那张)
+一并作废;多实例存储必须用事务、Lua 或等价 CAS 实现这一线性化语义:
 
 ```moonbit
 match @moongard.refresh(config, signer, store, now, old_token, "jti-new") {
@@ -69,7 +71,8 @@ match @moongard.refresh(config, signer, store, now, old_token, "jti-new") {
 }
 ```
 
-登出/紧急下线同理:`store.revoke_family(family_id)` 一行走人。
+登出/紧急下线同理:`store.revoke_family(family_id)` 一行走人。这里撤销的
+是 refresh family;access 票的即时失效仍由独立 `RevocationStore` 管理。
 
 ## 错误面(token 核)
 

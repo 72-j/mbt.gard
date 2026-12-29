@@ -23,22 +23,18 @@ pub(all) struct AuditEvent {
 }
 
 ///|
-/// 会话认证协议位(D-G19:开放集,trait 非 enum)。框架私产的是校验序
-/// 与短路逻辑;verify 的算法/协议在此换挡。缺省 TokenProtocol =
-/// bearer token(初级无感);新协议 = 新 impl,管线零改。
-/// 注:refresh 旋转属 token 协议的会话续命面,不在本 trait。
+/// 会话认证协议位(D-G19:开放集,trait 非 enum)只负责把外部凭据解包为
+/// 待验 SignedPayload。Signer.verify、claims 解析、iss/aud、时间窗与 typ
+/// 校验由核心固定执行,协议不能直接认领 Claims。
 pub(open) trait AuthProtocol {
-  async fn verify_access(
-    self : Self,
-    config~ : GuardConfig,
-    signer~ : &Signer,
-    now~ : Int64,
-    token~ : String,
-  ) -> Result[Claims, VerifyErr]
+  async fn extract_access(self : Self, raw : String) -> Result[
+    SignedPayload,
+    VerifyErr,
+  ]
 }
 
 ///|
-/// bearer token 协议(缺省实现):HMAC 签名 access 票,核心 verify_for 形。
+/// bearer token 信封(缺省实现):只拆两段并做 base64url 解码,不认证。
 pub struct TokenProtocol {}
 
 ///|
@@ -47,15 +43,12 @@ pub fn TokenProtocol::new() -> TokenProtocol {
 }
 
 ///|
-pub impl AuthProtocol for TokenProtocol with fn verify_access(
+pub impl AuthProtocol for TokenProtocol with fn extract_access(
   self : TokenProtocol,
-  config~ : GuardConfig,
-  signer~ : &Signer,
-  now~ : Int64,
-  token~ : String,
-) -> Result[Claims, VerifyErr] {
+  raw : String,
+) -> Result[SignedPayload, VerifyErr] {
   let _ = self
-  verify_for(config, signer, now, token, TokenType::Access)
+  decode_signed_payload(raw)
 }
 
 ///|
@@ -129,13 +122,18 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
   token : String,
   req : TReq,
 ) -> Result[TResp, GuardErr] {
-  let claims = match
-    self.protocol.verify_access(
-      config=self.config,
-      signer=self.signer,
-      now~,
-      token~,
-    ) {
+  let verified = match self.protocol.extract_access(token) {
+    Ok(signed) =>
+      verify_signed_for(
+        self.config,
+        self.signer,
+        now,
+        signed,
+        TokenType::Access,
+      )
+    Err(e) => Err(e)
+  }
+  let claims = match verified {
     Ok(c) => c
     Err(e) => {
       let _ = self.audit_emit({
@@ -205,4 +203,4 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
 
 ///|
 /// trait 方法显式晋升([0079] 标准动作)。
-pub extend TokenProtocol with AuthProtocol::{verify_access}
+pub extend TokenProtocol with AuthProtocol::{extract_access}

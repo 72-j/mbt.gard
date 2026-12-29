@@ -30,12 +30,32 @@ pub(all) struct RefreshRecord {
 }
 
 ///|
+/// refresh 原子旋转结果。`rotate` 必须在一个线性化操作内完成旧票判定、
+/// 重放撤族、后继冲突检查与账本更新；本枚举是框架唯一认可的旋转返回值。
+#derive(Eq, Debug)
+pub(all) enum RotateOutcome {
+  Rotated(RefreshRecord)
+  Replayed(String)
+  Revoked(RefreshRecord)
+  Missing
+  NextCollision
+}
+
+///|
 /// refresh 存储面:旋转/重放检测的底座。G0 同步色(memstore G1 即用);
-/// async 色待 D-G12 探针定谳,分叉只影响消费方底座,不破本 trait 语义。
+/// `rotate` 与 `revoke_family` 必须由同一线性化状态机实现——单进程存储用
+/// 临界区,多实例存储用事务、Lua 脚本或等价 CAS，核心不再自行拼
+/// `get → mark → put`。
 pub(open) trait RefreshStore {
   fn put(Self, jti : String, record : RefreshRecord) -> Unit
   fn get(Self, jti : String) -> RefreshRecord?
-  fn mark_used(Self, jti : String) -> Unit
+  fn rotate(
+    Self,
+    old_jti : String,
+    next_jti : String,
+    issued_at : Int64,
+    expires_at : Int64,
+  ) -> RotateOutcome
   fn revoke_family(Self, family_id : String) -> Unit
 }
 

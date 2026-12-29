@@ -93,6 +93,7 @@ pub(all) enum RefreshErr {
   UnknownToken
   Replayed(String)
   Revoked(Claims)
+  NextCollision
 }
 pub fn RefreshErr::equal(Self, Self) -> Bool
 pub fn RefreshErr::not_equal(Self, Self) -> Bool
@@ -121,10 +122,24 @@ pub fn Refreshed::equal(Self, Self) -> Bool
 pub fn Refreshed::not_equal(Self, Self) -> Bool
 pub fn Refreshed::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
+pub(all) enum RotateOutcome {
+  Rotated(RefreshRecord)
+  Replayed(String)
+  Revoked(RefreshRecord)
+  Missing
+  NextCollision
+}
+
+pub(all) struct SignedPayload {
+  payload : Bytes
+  mac : Bytes
+}
+
 pub struct TokenProtocol {
 }
+pub async fn TokenProtocol::extract_access(Self, String) -> Result[SignedPayload, VerifyErr]
 pub fn TokenProtocol::new() -> Self
-pub async fn TokenProtocol::verify_access(Self, config~ : GuardConfig, signer~ : &Signer, now~ : Int64, token~ : String) -> Result[Claims, VerifyErr]
 pub impl AuthProtocol for TokenProtocol
 
 #derive(Eq, @debug.Debug)
@@ -156,7 +171,7 @@ pub fn VerifyErr::to_repr(Self) -> @debug.Repr
 
 // Traits
 pub(open) trait AuthProtocol {
-  async fn verify_access(Self, config~ : GuardConfig, signer~ : &Signer, now~ : Int64, token~ : String) -> Result[Claims, VerifyErr]
+  async fn extract_access(Self, String) -> Result[SignedPayload, VerifyErr]
 }
 
 pub(open) trait Cipher {
@@ -167,7 +182,7 @@ pub(open) trait Cipher {
 pub(open) trait RefreshStore {
   fn put(Self, String, RefreshRecord) -> Unit
   fn get(Self, String) -> RefreshRecord?
-  fn mark_used(Self, String) -> Unit
+  fn rotate(Self, String, String, Int64, Int64) -> RotateOutcome
   fn revoke_family(Self, String) -> Unit
 }
 

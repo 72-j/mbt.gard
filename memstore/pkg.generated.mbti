@@ -14,10 +14,10 @@ pub(all) struct MemRefreshStore {
   mut table : Map[String, @moongard.RefreshRecord]
 }
 pub fn MemRefreshStore::get(Self, String) -> @moongard.RefreshRecord?
-pub fn MemRefreshStore::mark_used(Self, String) -> Unit
 pub fn MemRefreshStore::new() -> Self
 pub fn MemRefreshStore::put(Self, String, @moongard.RefreshRecord) -> Unit
 pub fn MemRefreshStore::revoke_family(Self, String) -> Unit
+pub fn MemRefreshStore::rotate(Self, String, String, Int64, Int64) -> @moongard.RotateOutcome
 pub fn MemRefreshStore::sweep(Self, Int64) -> Int32
 pub impl @moongard.RefreshStore for MemRefreshStore
 

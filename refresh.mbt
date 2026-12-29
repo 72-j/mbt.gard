@@ -1,7 +1,7 @@
 // refresh.mbt — G1 旋转核:refresh 换发 + 重放检测撤全族(D-G3)
 //
-// 账本语义:store.get(jti) 无记录 = mac 合法但不出自本账本(伪造);
-// used 再现 = 重放,立即 revoke_family;revoked = 族已死,新老皆拒。
+// 账本语义:store.rotate 是唯一原子消费点;无记录 = mac 合法但不出自
+// 本账本,used 再现 = 重放并撤全族,revoked = 族已死,冲突后继不得覆盖。
 // 换发只管 refresh 串;access 续发是纯函数 issue(),消费方随手调。
 
 ///|
@@ -12,6 +12,7 @@ pub(all) enum RefreshErr {
   UnknownToken
   Replayed(String)
   Revoked(Claims)
+  NextCollision
 }
 
 ///|
@@ -24,8 +25,8 @@ pub(all) struct Refreshed {
 }
 
 ///|
-/// 换发:verify_for(refresh) → 账本核 → 旧票 mark_used → 新票入族。
-/// 纯函数 + 账本参数:时间与熵(next_jti)全由消费方注入(D-G2),
+/// 换发:verify_for(refresh) → 存储层单次原子 rotate → 签发后继。
+/// 时间与熵(next_jti)全由消费方注入(D-G2);并发正确性由 rotate 契约承载。
 /// 核心零时钟零随机。
 pub fn refresh(
   config : GuardConfig,
@@ -39,26 +40,21 @@ pub fn refresh(
     Ok(c) => c
     Err(e) => return Err(RefreshErr::Verify(e))
   }
-  let record = match store.get(old.jti) {
-    Some(r) => r
-    None => return Err(RefreshErr::UnknownToken)
+  let record = match
+    store.rotate(old.jti, next_jti, now, now + config.refresh_ttl_ms) {
+    Rotated(r) => r
+    Replayed(family) => return Err(RefreshErr::Replayed(family))
+    Revoked(_) => return Err(RefreshErr::Revoked(old))
+    Missing => return Err(RefreshErr::UnknownToken)
+    NextCollision => return Err(RefreshErr::NextCollision)
   }
-  if record.revoked {
-    return Err(RefreshErr::Revoked(old))
-  }
-  if record.used {
-    store.revoke_family(record.family_id)
-    return Err(RefreshErr::Replayed(record.family_id))
-  }
-  store.mark_used(old.jti)
-  let issued = issue(config, signer, now, old.sub, TokenType::Refresh, next_jti)
-  store.put(next_jti, {
-    family_id: record.family_id,
-    sub: old.sub,
-    issued_at: now,
-    expires_at: issued.claims.exp,
-    used: false,
-    revoked: false,
-  })
-  Ok({ refresh: issued, family_id: record.family_id, sub: old.sub, })
+  let issued = issue(
+    config,
+    signer,
+    now,
+    record.sub,
+    TokenType::Refresh,
+    next_jti,
+  )
+  Ok({ refresh: issued, family_id: record.family_id, sub: record.sub, })
 }

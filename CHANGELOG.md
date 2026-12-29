@@ -3,6 +3,24 @@
 本文件记录 MoonGard 的显著变更。格式参照 Keep a Changelog;
 版本遵循语义化版本(0.x 为实验期,API 仍可能随反馈调整)。
 
+## 0.2.0（2026-12-29）
+
+### Changed
+
+- **refresh 存储契约原子化**：`RefreshStore` 删除公开 `mark_used`，新增
+  单次 `rotate(old_jti, next_jti, issued_at, expires_at) -> RotateOutcome`；
+  `refresh()` 只根据 `Rotated / Replayed / Revoked / Missing /
+  NextCollision` 分支，不再由核心拼 `get → mark → put`。`RefreshErr` 增
+  `NextCollision`。多实例存储必须以事务、Lua 或等价 CAS 兑现原子契约。
+- **AuthProtocol 收口为信封解包器**：新增 `SignedPayload { payload, mac }`；
+  `AuthProtocol::verify_access(...) -> Claims` 改为
+  `extract_access(raw) -> SignedPayload`。`Guard::run` 在协议解包后无条件
+  执行核心固定链 `Signer.verify → claims → iss/aud/时间窗/typ`，自定义协议
+  不能再直接认领 Claims。`Signer` 与 Store 实现仍属于可信计算基。
+- **安全边界文档回灌**：明确 refresh 重放只撤 refresh family、access 走
+  独立吊销表；`Cipher`/AES-GCM 尚未接入认证与 refresh 主链；CMAC/Ed25519
+  示例只自建 Signer 封装，密码学原语来自 mooncry。
+
 ## 0.1.3（2026-12-29）
 
 ### Added

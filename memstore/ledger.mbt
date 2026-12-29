@@ -30,33 +30,49 @@ pub impl @moongard.RefreshStore for MemRefreshStore with fn get(
 }
 
 ///|
-pub impl @moongard.RefreshStore for MemRefreshStore with fn mark_used(
+/// 单次原子旋转:重放先撤全族;后继已存在则零消费返回冲突。
+pub impl @moongard.RefreshStore for MemRefreshStore with fn rotate(
   self,
-  jti : String,
-) -> Unit {
-  let updated : @moongard.RefreshRecord? = match self.table.get(jti) {
-    Some(r) =>
-      Some({
-        family_id: r.family_id,
-        sub: r.sub,
-        issued_at: r.issued_at,
-        expires_at: r.expires_at,
-        used: true,
-        revoked: r.revoked,
-      })
-    None => None
+  old_jti : String,
+  next_jti : String,
+  issued_at : Int64,
+  expires_at : Int64,
+) -> @moongard.RotateOutcome {
+  let old = match self.table.get(old_jti) {
+    Some(r) => r
+    None => return @moongard.RotateOutcome::Missing
   }
-  match updated {
-    Some(r) => self.table[jti] = r
-    None => ()
+  if old.revoked {
+    return @moongard.RotateOutcome::Revoked(old)
   }
+  if old.used {
+    revoke_family_in_table(self, old.family_id)
+    return @moongard.RotateOutcome::Replayed(old.family_id)
+  }
+  if self.table.get(next_jti) is Some(_) {
+    return @moongard.RotateOutcome::NextCollision
+  }
+  self.table[old_jti] = {
+    family_id: old.family_id,
+    sub: old.sub,
+    issued_at: old.issued_at,
+    expires_at: old.expires_at,
+    used: true,
+    revoked: false,
+  }
+  self.table[next_jti] = {
+    family_id: old.family_id,
+    sub: old.sub,
+    issued_at,
+    expires_at,
+    used: false,
+    revoked: false,
+  }
+  @moongard.RotateOutcome::Rotated(old)
 }
 
 ///|
-pub impl @moongard.RefreshStore for MemRefreshStore with fn revoke_family(
-  self,
-  family_id : String,
-) -> Unit {
+fn revoke_family_in_table(self : MemRefreshStore, family_id : String) -> Unit {
   let hits : Array[(String, @moongard.RefreshRecord)] = []
   for jti, r in self.table {
     if r.family_id == family_id {
@@ -74,6 +90,14 @@ pub impl @moongard.RefreshStore for MemRefreshStore with fn revoke_family(
       revoked: true,
     }
   }
+}
+
+///|
+pub impl @moongard.RefreshStore for MemRefreshStore with fn revoke_family(
+  self,
+  family_id : String,
+) -> Unit {
+  revoke_family_in_table(self, family_id)
 }
 
 ///|
@@ -127,7 +151,7 @@ pub extend MemRefreshStore with @moongard.RefreshStore::{
   revoke_family,
   put,
   get,
-  mark_used,
+  rotate,
 }
 
 ///|

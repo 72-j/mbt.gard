@@ -1,9 +1,9 @@
 # MoonGard
 
-Guardian 式认证管道框架(MoonBit):access/refresh 双 token 旋转
-(refresh token rotation:一次性换发 + 重用检测 + 令牌族撤销)与四段
+Guardian 式认证管道框架(MoonBit):access/refresh 双 token 会话与
+refresh token rotation(原子一次性换发 + 重用检测 + 令牌族撤销)及四段
 分发管线(verify → revocation → resolve → dispatch,段段审计)。设计
-借鉴 Elixir Guardian:双 token 旋转、时钟漂移容忍、段间纯值管线。
+借鉴 Elixir Guardian:refresh 旋转、时钟漂移容忍、段间纯值管线。
 
 核心包零依赖:不内置传输、存储与密码学实现。算法藏在 `Signer` /
 `Cipher` trait 后(参考实现绑定 mooncry);安全信道属 TLS 层职责,不在
@@ -18,7 +18,8 @@ Guardian 式认证管道框架(MoonBit):access/refresh 双 token 旋转
 | `thy1016/moongard/style/handler` | 回调方言(具名回调,免写 async) |
 | `thy1016/moongard/adapter/mooncry` | 真加密面(HMAC-SHA256 / AES-GCM) |
 
-**状态**:0.1.3。0.x 实验期,API 仍可能随反馈调整;未经独立安全审计。
+**状态**:0.2.0。本版包含 `RefreshStore` 与 `AuthProtocol` 的破坏性接口
+重构；0.x 实验期,API 仍可能随反馈调整;未经独立安全审计。
 设计决策表(D-G1~G20)见 [spec.md](spec.md);注册表页:
 [thy1016/moongard on mooncakes.io](https://mooncakes.io/docs/thy1016/moongard)。
 
@@ -26,19 +27,22 @@ Guardian 式认证管道框架(MoonBit):access/refresh 双 token 旋转
 
 - **token 核**:双 token 签发/校验/带门校验,定序 JSON + base64url
   线形,HMAC 签名;时间与熵全参数注入(核心零时钟零随机)。
-- **旋转语义**:refresh 一次性作废;已用票再现判定为重放(reuse
-  detection),自动撤销全族(token family revocation)。
+- **旋转语义**:refresh 的消费、重放撤族与后继入账由 `RefreshStore::rotate`
+  一次原子事务完成;已用票再现判定为重放(reuse detection),整族 refresh
+  撤销(token family revocation);`next_jti` 已存在时零消费报
+  `NextCollision`。
 - **四段门**:段段审计、拒绝短路带拒因;回调方言 / 标签钩子 / 泛型
   钩子三种接入方式。
 - **五个 trait 换挡位**:Signer、Cipher、AuthProtocol、
-  RefreshStore、RevocationStore——新实现即新 impl,框架不改。
+  RefreshStore、RevocationStore——`AuthProtocol` 只能把凭据解包为待验
+  `SignedPayload`,核心仍固定执行验签、claims、时间窗与 typ 校验。
 - **预制回调与运行时换装**:名单准入、回声派工、审计三形现成;
   FlexDoor `swap_*` 运行时替换,即时生效。
 
 ## 安装
 
 ```bash
-moon add thy1016/moongard@0.1.3
+moon add thy1016/moongard@0.2.0
 ```
 
 消费包 `moon.pkg` 按需添加 import:`thy1016/moongard`(`@moongard`),
@@ -94,8 +98,8 @@ let door = @moongard.Guard::new(
 )
 ```
 
-方式三,挂审计与协议换挡:每段落一行审计事件;`protocol=` 可换认证
-协议(缺省 bearer token):
+方式三,挂审计与认证信封换挡:每段落一行审计事件;`protocol=` 可换
+凭据解包协议(缺省 bearer token),输出仍由核心固定验签:
 
 ```moonbit
 let door = @moongard.Guard::new(
@@ -177,7 +181,7 @@ VerifyErr   Malformed(线形/编码/定型败) · BadMac(签名不符/篡改)
             · WrongAudience(claims) · WrongType(claims)
 RefreshErr  Verify(内含 VerifyErr;Expired = 重新认证信号)
             · UnknownToken(mac 过但账本无记录) · Replayed(family)(已撤族)
-            · Revoked(claims)
+            · Revoked(claims) · NextCollision(后继 jti 已存在,零消费)
 GuardErr    Verify(内含) · Revoked · Unresolved(sub)
 ```
 
@@ -186,26 +190,29 @@ GuardErr    Verify(内含) · Revoked · Unresolved(sub)
 
 ## 设计边界
 
-回调收在**数据面**(数据从哪来、结果到哪去),不收在**控制面**(校验
-序、短路逻辑)——verify 段是框架私产,不开放回调;换算法(Signer)≠
-关校验。
+四段顺序与拒绝短路固定。默认 bearer 校验由核心固定链完成；开放
+`AuthProtocol` 只能把外部凭据解包为未认证的 `SignedPayload`，不能直接
+返回 Claims。`Signer` 与存储实现仍是可信计算基——恶意 plugin 可以自行
+放行，文档承诺限定为“协议不能跳过核心验证链”。
 
 | 扩展点 | 形 |
 |---|---|
-| `Signer` / `Cipher` / `AuthProtocol`(有状态算法/协议面) | trait |
+| `Signer` / `Cipher` / `AuthProtocol`(算法/信封协议面) | trait |
 | `RefreshStore` / `RevocationStore`(多式共享状态) | trait |
 | `resolve` / `dispatch` / `audit`(单钩子) | 闭包 |
 | TTL / drift / issuer / audience | 字段配置 |
-| 校验序、线形格式、Claims 形状、旋转策略 | **钉死**(安全语义) |
+| 核心验证序、Claims 形状、typ 门、refresh 原子消费语义 | **钉死** |
 
-已知边界(0.x):记录层钉 AES-GCM(ChaCha20 换挡 = trait 位,需求触发);
-rekey 留接口未实现;Ed25519 Signer 未随 adapter 出厂(signer_swap 示例内
-有自建演示);未经独立安全审计——公网部署请配合信道层 PFS 并自行评审。
+已知边界(0.x):`Cipher` 与 AES-GCM adapter 是独立能力，认证/refresh
+主链尚未调用它，也未实现生产记录加密或 rekey；refresh 重放只撤 refresh
+family，access 由独立 `RevocationStore` 管理；CMAC / Ed25519 未随
+`adapter/mooncry` 出厂，`signer_swap` 只是用 mooncry 原语在示例内封装
+Signer。未经独立安全审计——公网部署请配合信道层 PFS 并自行评审。
 
 ## 测试与验证
 
 ```bash
-moon test --target native        # 51 项测试
+moon test --target native        # 55 项测试
 ```
 
 覆盖 token 核线形边界、旋转与账本、四段管线、回调方言与换装;含

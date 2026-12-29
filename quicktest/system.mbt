@@ -98,8 +98,8 @@ fn family_records(system : System) -> Array[@moongard.RefreshRecord] {
 ///|
 /// 守恒律扫账四验（本机的被测性质;每步全过）:
 /// ① 链长守恒——族内记录数 == 代际 + 1（Seed 一张,每代换发恰好添一张）
-/// ② used 数守恒——族内 used=true 数 == 代际（每代 mark_used 恰好一张）
-/// ③ 死族全撤——dead 后族内每条 revoked=true（D-G3 revoke_family 语义）
+/// ② used 数守恒——族内 used=true 数 == 代际（每代原子 rotate 恰好消费一张）
+/// ③ 死族全撤——dead 后族内每条 revoked=true（D-G3 原子 rotate 撤族语义）
 /// ④ 伪造不动账——UnknownToken 零增删（定点验于 Forge 步,不在此扫）
 /// 违律 → Error(1)
 fn conserve_verify(system : System) -> Response {

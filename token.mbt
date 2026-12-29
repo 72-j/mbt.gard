@@ -9,6 +9,14 @@ pub(all) struct Issued {
 }
 
 ///|
+/// 已解包但尚未验签的凭据。协议实现只能产出该值，不能直接声明认证后的
+/// Claims；核心固定执行 Signer.verify、claims 解析、时间窗与 typ 校验。
+pub(all) struct SignedPayload {
+  payload : Bytes
+  mac : Bytes
+}
+
+///|
 /// 校验错误:mac 之后的错携带 claims(签名已过,载荷可信,供审计定罪);
 /// mac 之前的错不携带(不可信物不外传)。
 #derive(Eq, Debug)
@@ -52,14 +60,23 @@ pub fn issue(
 }
 
 ///|
-/// 校验:分段 → 解码 → mac 核(先于解析,不碰未信物)→ 定型 →
-/// iss/aud → 时间窗(漂移界)。管线 verify 段的核(四段 runner G2 组)。
+/// 校验默认 bearer 线形并完成核心固定验证链。
 pub fn verify(
   config : GuardConfig,
   signer : &Signer,
   now : Int64,
   token : String,
 ) -> Result[Claims, VerifyErr] {
+  let signed = match decode_signed_payload(token) {
+    Ok(value) => value
+    Err(e) => return Err(e)
+  }
+  verify_signed(config, signer, now, signed)
+}
+
+///|
+/// 默认 bearer 信封解包:分段、base64url 解码。只解包,不认证。
+fn decode_signed_payload(token : String) -> Result[SignedPayload, VerifyErr] {
   let (payload_seg, mac_seg) = match split_dot(token) {
     Some(pair) => pair
     None =>
@@ -73,10 +90,21 @@ pub fn verify(
     Some(b) => b
     None => return Err(VerifyErr::Malformed("mac 段非 base64url"))
   }
-  if signer.verify(payload, mac) == false {
+  Ok({ payload, mac, })
+}
+
+///|
+/// 核心固定验证链:mac 核先于 claims 解析,随后 iss/aud 与时间窗。
+fn verify_signed(
+  config : GuardConfig,
+  signer : &Signer,
+  now : Int64,
+  signed : SignedPayload,
+) -> Result[Claims, VerifyErr] {
+  if signer.verify(signed.payload, signed.mac) == false {
     return Err(VerifyErr::BadMac)
   }
-  let claims = match claims_of_wire(payload) {
+  let claims = match claims_of_wire(signed.payload) {
     Some(c) => c
     None => return Err(VerifyErr::Malformed("载荷非定型 claims"))
   }
@@ -96,6 +124,25 @@ pub fn verify(
 }
 
 ///|
+/// 核心固定验证链 + typ 门。门面与 AuthProtocol 接入均不得绕过。
+fn verify_signed_for(
+  config : GuardConfig,
+  signer : &Signer,
+  now : Int64,
+  signed : SignedPayload,
+  typ : TokenType,
+) -> Result[Claims, VerifyErr] {
+  let claims = match verify_signed(config, signer, now, signed) {
+    Ok(c) => c
+    Err(e) => return Err(e)
+  }
+  if claims.typ != typ {
+    return Err(VerifyErr::WrongType(claims))
+  }
+  Ok(claims)
+}
+
+///|
 /// 带门校验:typ 不对即 WrongType(门面用——access 门不收 refresh)。
 pub fn verify_for(
   config : GuardConfig,
@@ -104,14 +151,11 @@ pub fn verify_for(
   token : String,
   typ : TokenType,
 ) -> Result[Claims, VerifyErr] {
-  let claims = match verify(config, signer, now, token) {
-    Ok(c) => c
+  let signed = match decode_signed_payload(token) {
+    Ok(value) => value
     Err(e) => return Err(e)
   }
-  if claims.typ != typ {
-    return Err(VerifyErr::WrongType(claims))
-  }
-  Ok(claims)
+  verify_signed_for(config, signer, now, signed, typ)
 }
 
 ///|
