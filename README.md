@@ -1,6 +1,7 @@
 # MoonGard
 
-Guardian 式认证管道框架(MoonBit):access/refresh 双 token 旋转与四段
+Guardian 式认证管道框架(MoonBit):access/refresh 双 token 旋转
+(refresh token rotation:一次性换发 + 重用检测 + 令牌族撤销)与四段
 分发管线(verify → revocation → resolve → dispatch,段段审计)。设计
 借鉴 Elixir Guardian:双 token 旋转、时钟漂移容忍、段间纯值管线。
 
@@ -25,8 +26,8 @@ Guardian 式认证管道框架(MoonBit):access/refresh 双 token 旋转与四段
 
 - **token 核**:双 token 签发/校验/带门校验,定序 JSON + base64url
   线形,HMAC 签名;时间与熵全参数注入(核心零时钟零随机)。
-- **旋转语义**:refresh 一次性作废;已用票再现判定为重放,自动撤销
-  全族。
+- **旋转语义**:refresh 一次性作废;已用票再现判定为重放(reuse
+  detection),自动撤销全族(token family revocation)。
 - **四段门**:段段审计、拒绝短路带拒因;回调方言 / 标签钩子 / 泛型
   钩子三种接入方式。
 - **五个 trait 换挡位**:Signer、Cipher、AuthProtocol、
