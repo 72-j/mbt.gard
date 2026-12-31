@@ -412,3 +412,88 @@ async test "fault: 按 sid 查族吊销故障 → GuardErr::Store 且审计 stor
   assert_false(g2_log.events[1].ok)
   assert_eq(g2_log.events[1].detail, "store_error")
 }
+
+///|
+/// rotate 委托 memstore(可触发 Replayed),但 revoke_family 失败:
+/// 覆盖 refresh_session 撤族时 refresh 存储与吊销存储同时失败的聚合。
+struct ReplayedButRevokeFailsStore {
+  inner : @memstore.MemRefreshStore
+}
+
+///|
+pub impl @moongard.RefreshStore for ReplayedButRevokeFailsStore with fn put(
+  self,
+  jti : String,
+  record : @moongard.RefreshRecord,
+) -> Result[Unit, @moongard.StoreError] {
+  self.inner.put(jti, record)
+}
+
+///|
+pub impl @moongard.RefreshStore for ReplayedButRevokeFailsStore with fn get(
+  self,
+  jti : String,
+) -> Result[@moongard.RefreshRecord?, @moongard.StoreError] {
+  self.inner.get(jti)
+}
+
+///|
+pub impl @moongard.RefreshStore for ReplayedButRevokeFailsStore with fn rotate(
+  self,
+  old_jti : String,
+  next_jti : String,
+  issued_at : Int64,
+  expires_at : Int64,
+) -> Result[@moongard.RotateOutcome, @moongard.StoreError] {
+  self.inner.rotate(old_jti, next_jti, issued_at, expires_at)
+}
+
+///|
+pub impl @moongard.RefreshStore for ReplayedButRevokeFailsStore with fn revoke_family(
+  _self,
+  _family_id : String,
+) -> Result[Unit, @moongard.StoreError] {
+  Err(@moongard.StoreError::Backend("refresh revoke down"))
+}
+
+///|
+async test "fault: refresh_session 重放撤族两项失败聚合 RevokeFailed" {
+  let wrapper = ReplayedButRevokeFailsStore::{
+    inner: @memstore.MemRefreshStore::new(),
+  }
+  let store : &@moongard.RefreshStore = wrapper
+  let failing : &@moongard.RevocationStore = FailingRevocationStore::{ }
+  let issued = login(store, "fam-rf2", "jti-rf2-1")
+  let _ = match
+    @moongard.refresh_session(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      failing,
+      1000001L,
+      issued.token,
+      "jti-rf2-2",
+    ) {
+    Ok(r) => r
+    Err(_) => abort("首次换发应成功")
+  }
+  match
+    @moongard.refresh_session(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      failing,
+      1000002L,
+      issued.token,
+      "jti-rf2-3",
+    ) {
+    Err(@moongard.RefreshErr::RevokeFailed(errs)) => {
+      assert_eq(errs.length(), 2)
+      assert_true(errs[0] is @moongard.StoreError::Backend(_))
+      assert_true(errs[1] is @moongard.StoreError::Backend(_))
+    }
+    _ => abort("双重撤族失败应返回 RevokeFailed 聚齐两错")
+  }
+}
