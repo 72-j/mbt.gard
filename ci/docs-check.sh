@@ -2,7 +2,7 @@
 # ===== 文档门（docs-check）：guides/** 的结构与可发现性 =====
 # 四底线，全部可机检（任一不满足即红）：
 #   ① 每页恰一个 H1（排除代码块内的 `#` 注释）；
-#   ② 相对链接零死链（guides/** 与 README.md、spec.md、SECURITY.md 同扫——引用必须可达）；
+#   ② 相对链接零死链（guides/** 与 README.md、spec.md、SECURITY.md、CHANGELOG.md 同扫——引用必须可达）；
 #   ③ guides 页命名 kebab-case（[a-z0-9][a-z0-9-]*.md）；
 #   ④ 每个非索引页被 guides/README.md 索引（防孤岛页）。
 set -u
@@ -25,7 +25,7 @@ done
 
 # ② 相对链接零死链（目标相对链接文件所在目录解析；跳过 http/mailto/纯锚点）
 dead=0
-for p in $(find guides -name '*.md' | sort) README.md spec.md SECURITY.md; do
+for p in $(find guides -name '*.md' | sort) README.md spec.md SECURITY.md CHANGELOG.md; do
   d=$(dirname "$p")
   for l in $(grep -oE '\]\([^)]+\)' "$p" | sed -E 's/^\]\(//; s/\)$//' | grep -vE '^(https?:|mailto:|#)' | sed -E 's/#.*$//' | sort -u); do
     [ -n "$l" ] || continue
