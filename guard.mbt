@@ -12,7 +12,8 @@ pub(all) enum GuardErr {
 }
 
 ///|
-/// 审计事件:每段落一行;早期拒绝 sub/jti 可为空串(detail 带拒因)。
+/// 审计事件:每段落一行;mac 前拒绝 sub/jti 为空串,签名通过后的拒绝
+/// 携带 claims,故填 sub/jti(detail 带拒因)。
 #derive(Eq, Debug)
 pub(all) struct AuditEvent {
   stage : String
@@ -114,6 +115,20 @@ fn verify_detail(e : VerifyErr) -> String {
 }
 
 ///|
+/// 签名通过后的 VerifyErr 才携带可信 claims;mac 前的错不返回载荷。
+fn verify_claims(e : VerifyErr) -> Claims? {
+  match e {
+    VerifyErr::Expired(c) => Some(c)
+    VerifyErr::NotYetValid(c) => Some(c)
+    VerifyErr::WrongIssuer(c) => Some(c)
+    VerifyErr::WrongAudience(c) => Some(c)
+    VerifyErr::WrongType(c) => Some(c)
+    VerifyErr::Malformed(_) => None
+    VerifyErr::BadMac => None
+  }
+}
+
+///|
 /// access 门 runner:verify → 吊销核 → resolve → dispatch,段段审计
 /// (fail 即短路,拒因落审计;成功路四行全 ok)。
 pub async fn[TSubj, TReq, TResp] Guard::run(
@@ -136,10 +151,14 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
   let claims = match verified {
     Ok(c) => c
     Err(e) => {
+      let (sub, jti) = match verify_claims(e) {
+        Some(c) => (c.sub, c.jti)
+        None => ("", "")
+      }
       let _ = self.audit_emit({
         stage: "verify",
-        sub: "",
-        jti: "",
+        sub,
+        jti,
         ok: false,
         detail: verify_detail(e),
       })

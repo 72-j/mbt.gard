@@ -276,6 +276,27 @@ async test "G2 协议换型:有效 refresh 票过 access 门仍 WrongType" {
   )
   assert_eq(g2_log.events.length(), 1)
   assert_eq(g2_log.events[0].detail, "wrong_type")
+  // mac 后的错误携带可信 claims,审计须带 sub/jti
+  assert_eq(g2_log.events[0].sub, "alice")
+  assert_eq(g2_log.events[0].jti, "jti-wrong-type")
+}
+
+///|
+async test "G2 过期票:verify 拒的审计带 claims 的 sub/jti" {
+  g2_log.events.clear()
+  let door = g2_guard(@memstore.MemRevocationStore::new())
+  let token = g2_login("jti-exp-1")
+  // access ttl 60000, exp=1060000;drift 5000 → 1065001 过期
+  let out = door.run(1065001L, token.token, "hi")
+  assert_true(
+    out is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::Expired(_))),
+  )
+  assert_eq(g2_log.events.length(), 1)
+  assert_eq(g2_log.events[0].stage, "verify")
+  assert_false(g2_log.events[0].ok)
+  assert_eq(g2_log.events[0].detail, "expired")
+  assert_eq(g2_log.events[0].sub, "alice")
+  assert_eq(g2_log.events[0].jti, "jti-exp-1")
 }
 
 ///|
