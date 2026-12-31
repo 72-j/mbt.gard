@@ -9,3 +9,5 @@ ctx.md
 .mingspace/
 .playground/
 bak/
+*.bundle
+patches/
