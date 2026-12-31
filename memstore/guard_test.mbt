@@ -557,3 +557,45 @@ async test "G2 协议畸形 claims:mac 过仍按 Malformed 拒且审计" {
   assert_false(g2_log.events[0].ok)
   assert_eq(g2_log.events[0].detail, "malformed")
 }
+
+///|
+async test "G2 dispatch 成功审计失败:返回 Audit,dispatch 已执行" {
+  let hits : Array[String] = []
+  let calls : Array[Int32] = [0]
+  let door = @moongard.Guard::new(
+    config=g1_config(),
+    verifier=g1_signer(),
+    revocations=@memstore.MemRevocationStore::new(),
+    resolve=fn(name : String) -> Result[DUser?, @moongard.HookError] {
+      Ok(Some({ name, }))
+    },
+    dispatch=fn(
+      _u : DUser,
+      _req : String,
+    ) -> Result[String, @moongard.HookError] {
+      hits.push("dispatched")
+      Ok("ok")
+    },
+    audit=fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+      let _ = e
+      calls[0] += 1
+      if calls[0] >= 4 {
+        Err(@moongard.HookError::Failed("audit sink down at dispatch"))
+      } else {
+        Ok(())
+      }
+    },
+  )
+  let token = must_issue(
+    g1_config(),
+    g1_signer(),
+    1000000L,
+    "alice",
+    @moongard.TokenType::Access,
+    "jti-audit-dispatch",
+  )
+  let out = door.run(1000000L, token.token, "hi")
+  assert_true(out is Err(@moongard.GuardErr::Audit(_)))
+  assert_eq(calls[0], 4)
+  assert_eq(hits.length(), 1)
+}
