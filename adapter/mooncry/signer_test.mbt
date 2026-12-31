@@ -86,3 +86,69 @@ test "G3 AES-GCM 过 Cipher trait:回环/撕尾拒/篡改拒" {
   })
   assert_true(cipher.open(broken, nonce, aad) is None)
 }
+
+///|
+test "G3 HMAC-SHA256 RFC 4231 其余向量过 Signer trait" {
+  let hex_of = fn(key : Bytes, data : Bytes) -> String raise {
+    let signer : &@moongard.Signer = @mooncry.HmacSha256Signer::new(key)
+    let mac = signer.sign(data)
+    assert_true(signer.verify(data, mac))
+    @lib.bytes_to_hex(mac)
+  }
+  // Case 2
+  assert_eq(
+    hex_of(@utf8.encode("Jefe"), @utf8.encode("what do ya want for nothing?")),
+    "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843",
+  )
+  // Case 3
+  assert_eq(
+    hex_of(Bytes::make(20, b'\xaa'), Bytes::make(50, b'\xdd')),
+    "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe",
+  )
+  // Case 4
+  assert_eq(
+    hex_of(
+      Bytes::makei(25, fn(i) { (i + 1).to_byte() }),
+      Bytes::make(50, b'\xcd'),
+    ),
+    "82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b",
+  )
+  // Case 6
+  assert_eq(
+    hex_of(
+      Bytes::make(131, b'\xaa'),
+      @utf8.encode("Test Using Larger Than Block-Size Key - Hash Key First"),
+    ),
+    "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54",
+  )
+  // Case 7
+  assert_eq(
+    hex_of(
+      Bytes::make(131, b'\xaa'),
+      @utf8.encode(
+        "This is a test using a larger than block-size key and a larger than block-size data. The key needs to be hashed before being used by the HMAC algorithm.",
+      ),
+    ),
+    "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2",
+  )
+}
+
+///|
+test "G3 AES-GCM 负向:错 key/错 nonce/错 AAD 均拒" {
+  let cipher : &@moongard.Cipher = @mooncry.AesGcmCipher::new(g3_key)
+  let nonce = Bytes::make(12, b'\x07')
+  let aad = @utf8.encode("door:admin")
+  let envelope = cipher.seal(@utf8.encode("secret"), nonce, aad)
+  let wrong_key : &@moongard.Cipher = @mooncry.AesGcmCipher::new(
+    Bytes::make(32, b'\x2c'),
+  )
+  assert_true(wrong_key.open(envelope, nonce, aad) is None)
+  assert_true(cipher.open(envelope, Bytes::make(12, b'\x08'), aad) is None)
+  assert_true(cipher.open(envelope, nonce, @utf8.encode("door:other")) is None)
+  // 空明文往返
+  let empty_env = cipher.seal(b"", nonce, aad)
+  match cipher.open(empty_env, nonce, aad) {
+    Some(pt) => assert_eq(pt.length(), 0)
+    None => abort("空明文往返应成功")
+  }
+}
