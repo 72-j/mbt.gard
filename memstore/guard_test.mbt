@@ -508,3 +508,52 @@ async test "G2 noraise 钩子:async 字面量显式 noraise 全链绿" {
     Err(_) => abort("noraise 钩子全链应绿")
   }
 }
+
+///|
+/// 协议返回 mac 合法但载荷缺字段的 SignedPayload:核心仍须走 claims 定型校验。
+struct MalformedClaimsProtocol {}
+
+///|
+pub impl @moongard.AuthProtocol for MalformedClaimsProtocol with fn extract(
+  self : MalformedClaimsProtocol,
+  raw : String,
+  typ : @moongard.TokenType,
+) -> Result[@moongard.SignedPayload, @moongard.VerifyErr] {
+  let _ = (self, raw, typ)
+  let signer = g1_signer()
+  let payload = @utf8.encode("{\"sub\":\"alice\"}")
+  let mac = signer.sign(payload)
+  Ok({ kid: signer.key_id(), payload, mac, })
+}
+
+///|
+async test "G2 协议畸形 claims:mac 过仍按 Malformed 拒且审计" {
+  g2_log.events.clear()
+  let door = @moongard.Guard::new(
+    config=g1_config(),
+    verifier=g1_signer(),
+    revocations=@memstore.MemRevocationStore::new(),
+    resolve=fn(name : String) -> Result[DUser?, @moongard.HookError] {
+      Ok(Some({ name, }))
+    },
+    dispatch=fn(
+      _u : DUser,
+      _req : String,
+    ) -> Result[String, @moongard.HookError] {
+      Ok("should-not-run")
+    },
+    audit=fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+      g2_log.events.push(e)
+      Ok(())
+    },
+    protocol=MalformedClaimsProtocol::{ },
+  )
+  let out = door.run(1000000L, "any", "hi")
+  assert_true(
+    out is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::Malformed(_))),
+  )
+  assert_eq(g2_log.events.length(), 1)
+  assert_eq(g2_log.events[0].stage, "verify")
+  assert_false(g2_log.events[0].ok)
+  assert_eq(g2_log.events[0].detail, "malformed")
+}
