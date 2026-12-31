@@ -463,3 +463,73 @@ async test "session: 低层 refresh 重放只撤 refresh 族,不触 access 族" 
   let door = g2_guard(rev)
   assert_true(door.run(1000002L, issued.access.token, "hi") is Ok(_))
 }
+
+///|
+async test "session: refresh_session 透传自定义信封协议" {
+  let mem = @memstore.MemRefreshStore::new()
+  let store : &@moongard.RefreshStore = mem
+  let revocations = @memstore.MemRevocationStore::new()
+  let rev : &@moongard.RevocationStore = revocations
+  let issued = match
+    @moongard.issue_session(
+      g1_config(),
+      g1_signer(),
+      store,
+      1000000L,
+      "alice",
+      "fam-rs-p",
+      "jti-a-rs-p",
+      "jti-r-rs-p1",
+    ) {
+    Ok(s) => s
+    Err(_) => abort("issue_session 应成功")
+  }
+  match
+    @moongard.refresh_session(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      rev,
+      1000001L,
+      "v2|" + issued.refresh.token,
+      "jti-r-rs-p2",
+      protocol=PrefixProtocol::{ prefix: "v2|", },
+    ) {
+    Ok(r) => {
+      assert_eq(r.family_id, "fam-rs-p")
+      assert_eq(r.refresh.claims.jti, "jti-r-rs-p2")
+      assert_eq(r.refresh.claims.sid, "fam-rs-p")
+    }
+    Err(_) => abort("自定义信封 refresh_session 应成功")
+  }
+  let second = match
+    @moongard.issue_session(
+      g1_config(),
+      g1_signer(),
+      store,
+      1000000L,
+      "bob",
+      "fam-rs-q",
+      "jti-a-rs-q",
+      "jti-r-rs-q1",
+    ) {
+    Ok(s) => s
+    Err(_) => abort("issue_session 应成功")
+  }
+  match
+    @moongard.refresh_session(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      rev,
+      1000002L,
+      second.refresh.token,
+      "jti-r-rs-q2",
+      protocol=PrefixProtocol::{ prefix: "v2|", },
+    ) {
+    Err(@moongard.RefreshErr::Verify(@moongard.VerifyErr::Malformed(_))) => ()
+    _ => abort("缺信封前缀应 Verify(Malformed)")
+  }
+}
