@@ -42,6 +42,13 @@ jobs:
       - name: 静态门 · 文档门（ci/docs-check.sh）
         run: sh ci/docs-check.sh
 
+      - name: 静态门 · 示例可运行（wasm）
+        run: |
+          moon run examples/walkthrough --target wasm
+          moon run examples/session_lifecycle --target wasm
+          moon run examples/handler_demo --target wasm
+          moon run examples/signer_swap --target wasm
+
       - name: 门·.mbti 漂移
         run: |
           moon info
