@@ -30,15 +30,21 @@
   `issue_session`（双票+入账）、`revoke_session`（登出 best-effort 撤族，
   错误聚合与可重试）、`refresh_session`（重放时强制撤 access 族）；Guard
   吊销阶段同时查 jti 与 `sid` 族墓碑。
-- **签发入口 Result 化与入参校验**：`issue`/`issue_with_sid` 与
-  `issue_session` 返回 `Result[_, IssueErr]`；新增
-  `IssueErr { EmptySub, EmptyJti, EmptySid, Store(StoreError) }`，空
-  `sub`/`jti`/`sid` 显式拒；`MemRefreshStore::put` 对已存在 jti 返回新增的
-  `StoreError::Conflict`，不覆盖；`RefreshErr` 增 `Issue(IssueErr)`。
-- **revoke_session 聚合错误**：返回 `Result[Unit, Array[StoreError]]`，三项
-  吊销（refresh 撤族、access 按族、指定 jti）全部尝试后聚合返回，已成功
-  部分保持生效，调用方可幂等重试；`RefreshErr` 增
-  `RevokeFailed(Array[StoreError])` 供 `refresh_session` 上报撤族失败。
+- **签发入口 Result 化与入参校验**：`issue`/`issue_with_sid` 返回
+  `Result[_, IssueErr]`；新增 `IssueErr { EmptySub, EmptyJti, EmptySid,
+  TimeOverflow, Store(StoreError) }`，空 `sub`/`jti`/`sid` 与期限溢出显式拒；
+  `MemRefreshStore::put` 对已存在 jti 返回新增的 `StoreError::Conflict`，
+  不覆盖；`RefreshErr` 增 `Issue(IssueErr)` 与 `Input(SessionInputErr)`。
+- **会话输入独立错误与标识校验**：新增 `SessionInputErr { EmptySub,
+  EmptyJti, EmptyFamilyId, SameJti }` 与 `SessionErr { Input, TimeOverflow,
+  Store, RevokeFailed }`；`issue_session` 拒绝空 `sub`/`jti`/`family_id` 与
+  `access_jti == refresh_jti`，`revoke_session` 拒绝空 `family_id`/`access_jti`，
+  `refresh_session` 拒绝空 `next_jti`；不把调用方错误伪装为 `StoreError`。
+- **revoke_session 聚合错误**：改为返回 `Result[Unit, SessionErr]`，三项
+  吊销（refresh 撤族、access 按族、指定 jti）全部尝试后聚合为
+  `SessionErr::RevokeFailed(Array[StoreError])`，已成功部分保持生效，
+  调用方可幂等重试；`RefreshErr` 增 `RevokeFailed(Array[StoreError])` 供
+  `refresh_session` 上报撤族失败。
 - **AuthProtocol 覆盖 refresh**：`extract_access(raw)` 改为
   `extract(raw, typ)`；`refresh(..., protocol?)` 支持自定义信封承载 refresh。
 - **Guard/FlexDoor 不透明与 hooks fail-closed**：两结构字段改私有；hooks
@@ -46,6 +52,27 @@
   显式返回；panic/abort 属进程级失败，不转为 `HookError`；
   `GuardErr` 增 `Resolve/Dispatch/Audit(HookError)` 与 `Store(StoreError)`；
   任一钩子或审计失败即拒绝并短路。
+- **Guard 双失败结构化**：新增 `GuardDualErr { primary, audit }` 与
+  `GuardErr::AuditFailed(GuardDualErr)`；错误分支审计同时失败时不再以
+  `Audit` 覆盖 Verify/Revoked/Store/Resolve/Dispatch 主因（成功路径审计失败
+  仍为 `GuardErr::Audit`）。
+- **时间算术溢出收口**：`issue`/`refresh` 签发期限改用 checked 加法，
+  不可表示返回 `IssueErr::TimeOverflow`；verify 的 drift 比较、
+  `sweep_after` 清理阈值与 `access_family_deadline` 改用饱和加法，溢出不
+  回绕/不提前删除。
+- **verify 空标识拒绝**：verify 在 claims 解析后统一按 `Malformed` 拒绝空
+  `sub`/`jti`，旧票与自定义协议同走此门。
+- **GuardConfig 校验构造**：`GuardConfig::make` 返回
+  `Result[GuardConfig, ConfigError]`，集中校验 issuer/audience 非空、TTL 为正、
+  `allowed_drift_ms >= 0`；新增 `ConfigError`；移除运行期归一化兜底。
+- **公开面收敛**：`Claims`/`AuditEvent`/`GuardConfig` 改只读不透明并配稳定
+  访问器（字段私有）；`MemRefreshStore.table`、`MemRevocationStore.tomb/`
+  `families` 私有；存储协议对象 `RefreshRecord` 等保留公开并作为显式版本化
+  契约维护。
+- **0.x 边界定稿（G）**：`Mem*Store` 定位为单进程参考实现（非跨线程生产
+  存储，内部字段私有，核心不引入锁）；记录加密与 rekey 归持久化适配器
+  （带 `key_id`/`version` 封装）；`KeyRingVerifier` 保持不可变快照，动态换钥
+  由适配器原子替换引用，核心不引入可变密钥环或半套加密协议。
 - **元数据仓库地址统一**：`moon.mod` 的 `repository` 从 gitlink 改为
   GitHub `https://github.com/72-j/mbt.gard`，与 `SECURITY.md` 的 GitHub
   Security Advisories 报告入口及远端一致。
@@ -80,8 +107,9 @@
 - **claims 重复键与线形长度上限**：claims JSON 解析拒绝重复键；线形 token
   设 16KiB 上限，超长输入在 base64 解码与 JSON 解析前按 `Malformed` 拒。
 - **时间窗异常兜底**：`iat`/`exp` 严格解析覆盖 Int64 边界与溢出/下溢；
-  `exp <= iat` 的票一律按 `Expired` 拒；负 TTL 在 `issue`/`refresh` 处
-  归零；负 `allowed_drift_ms` 按 0 处理。
+  `exp <= iat` 的票一律按 `Expired` 拒；签发/换发期限 checked 拒绝溢出，
+  verify 比较、sweep 清理与撤族期限饱和不回绕；非法 TTL/drift 由
+  `GuardConfig::make` 在构造期拒绝。
 - **文档/CI**：修正安装命令与 RefreshErr 嵌套模式示例；CI 静态门补四示例
   wasm 运行；adapter 测试补 RFC 4231 其余向量、AES-GCM 负向与 Ed25519/
   KeyRing 覆盖。

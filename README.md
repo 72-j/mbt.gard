@@ -20,7 +20,8 @@ refresh token rotation(原子一次性换发 + 重用检测 + 令牌族撤销)�
 
 **状态**:0.3.0。本版包含存储 trait async+Result、Signer/Verifier 拆分、
 线形 v1/kid 信封、会话 sid 绑定、AuthProtocol 覆盖 refresh、Guard 不透明化
-与 hooks fail-closed 等破坏性重构；0.x 实验期,API 仍可能随反馈调整;未经
+与 hooks fail-closed、时间算术溢出收口、会话输入错误与公开面收敛等
+破坏性重构；0.x 实验期,API 仍可能随反馈调整;未经
 独立安全审计。安全报告与威胁模型见 [SECURITY.md](SECURITY.md)。设计决策表
 (D-G1~G20)见 [spec.md](spec.md);注册表页:
 [thy1016/moongard on mooncakes.io](https://mooncakes.io/docs/thy1016/moongard)。
@@ -31,23 +32,30 @@ refresh token rotation(原子一次性换发 + 重用检测 + 令牌族撤销)�
   `v1.<kid>.<base64url(定序 JSON)>.<base64url(mac)>`;HMAC/Ed25519 等算法
   经 `Signer`/`Verifier` 换挡,`KeyRingVerifier` 支持旧钥/新钥并行宽限期;
   时间与熵全参数注入(核心零时钟零随机);签发返回 `Result[_, IssueErr]`,
-  空 `sub`/`jti`/`sid` 显式拒,存储 `put` 重复 `jti` 返回
-  `StoreError::Conflict` 而非覆盖。
-- **claims**:固定字段 `sub/sid/iss/aud/iat/exp/typ/jti`;`sid` 绑定会话族
-  (与 refresh family_id 对齐,空串表示非会话票);`exp <= iat` 与负 TTL
-  等异常一律 fail-closed。
+  空 `sub`/`jti`/`sid` 显式拒且 `verify` 对空 `sub`/`jti` 统一按
+  `Malformed` 拒;存储 `put` 重复 `jti` 返回 `StoreError::Conflict` 而非覆盖;
+  签发期限 checked 拒绝溢出,校验/清理/撤族期限饱和不回绕。
+- **claims**:固定字段 `sub/sid/iss/aud/iat/exp/typ/jti`,只读不透明值经稳定
+  访问器读取;`sid` 绑定会话族(与 refresh family_id 对齐,空串表示非会话票);
+  `exp <= iat` 等异常 fail-closed;`GuardConfig::make` 构造期校验 issuer/
+  audience 非空、TTL 为正、allowed_drift_ms >= 0,不保留运行期归一化兜底。
 - **旋转语义**:refresh 的消费、重放撤族与后继入账由
   `RefreshStore::rotate` 一次原子事务完成(async + `Result`);已用票再现
   判定为重放(reuse detection),整族 refresh 撤销;`next_jti` 已存在时
   零消费报 `NextCollision`;`sweep_after(now, grace_ms)` 覆盖 drift 窗口。
 - **会话助手**:`issue_session` 一次签发绑 sid 的 access+refresh 并入账;
   `revoke_session` best-effort 完成三项吊销(撤 refresh 族 + 按族吊销 access
-  + 指定 jti)并聚合返回 `Array[StoreError]`,可幂等重试;`refresh_session`
-  在低层 `refresh` 之上,命中 `Replayed(family)` 时强制调用 `revoke_session`
-  撤销 access 族(低层 `refresh` 仍只撤 refresh 族、不绑定第二个存储)。
+  + 指定 jti)并聚合返回 `SessionErr::RevokeFailed(Array[StoreError])`,可幂等
+  重试;`refresh_session` 在低层 `refresh` 之上,命中 `Replayed(family)` 时
+  强制撤销该族 refresh 与 access 墓碑(低层 `refresh` 仍只撤 refresh 族、
+  不绑定第二个存储)。会话入口统一用独立 `SessionInputErr`/`SessionErr`
+  拒绝空 `sub`/`jti`/`family_id` 与 `access_jti == refresh_jti`(不伪装
+  `StoreError`)。
 - **四段门**:段段审计、拒绝短路带拒因;hooks 为 `noraise`,显式返回
   `Result[_, HookError]`(panic/abort 属进程级失败,不转成 `HookError`),
-  resolve/dispatch/audit/存储任一失败都 fail-closed;
+  resolve/dispatch/audit/存储任一失败都 fail-closed;错误分支审计同时失败时
+  返回结构化双错误 `GuardErr::AuditFailed(GuardDualErr{primary, audit})`,
+  不以 `Audit` 覆盖主因;
   `Guard` 字段不透明,只能经 `Guard::new` 构造;回调方言 / 标签钩子 /
   泛型钩子三种接入方式。
 - **六个 trait 换挡位**:Signer、Verifier、Cipher、AuthProtocol、
@@ -76,12 +84,15 @@ moon add thy1016/moongard@0.3.0
 ### 签发与校验(token 核)
 
 ```moonbit
-let config = @moongard.GuardConfig::make(
+let config = match @moongard.GuardConfig::make(
   issuer="demo-iss",
   audience="demo-app",
   access_ttl_ms=60000L,
   refresh_ttl_ms=600000L,
-)
+) {
+  Ok(config) => config
+  Err(e) => // ConfigError:空 issuer/audience、非正 TTL 或负 drift
+}
 let signer = @mooncry.HmacSha256Signer::new(session_key)
 // 签发:时间与熵(jti)由调用方注入;登录建议用 issue_session(见下)
 // 签发返回 Result:空 sub/jti 为 IssueErr::EmptySub / EmptyJti
@@ -95,7 +106,7 @@ let _refresh = match @moongard.issue(config, signer, now, "alice", @moongard.Tok
 }
 // 业务门:typ 不对即拒
 match @moongard.verify_for(config, signer, now, access.token, @moongard.TokenType::Access) {
-  Ok(claims) => // claims.sub / claims.sid
+  Ok(claims) => // claims.sub() / claims.sid()(只读访问器)
   Err(e) => // 拒因:过期/签名不符/型不符……
 }
 ```
@@ -107,12 +118,12 @@ let s = match @moongard.issue_session(
   config, signer, store, now, "alice", family_id, access_jti, refresh_jti,
 ) {
   Ok(s) => s
-  Err(e) => // IssueErr:空 sub/jti/family_id 或 Store(StoreError::Conflict/...)
+  Err(e) => // SessionErr:Input(空/同 jti) · TimeOverflow · Store(StoreError)
 }
 // s.access / s.refresh 均带 sid=family_id,refresh 记录已入账
 match @moongard.revoke_session(store, revocations, family_id, access_jti, expires_at) {
   Ok(_) => ()
-  Err(errs) => // Array[StoreError]:三项均已尝试,失败聚合;可幂等重试
+  Err(e) => // SessionErr::RevokeFailed(errors):三项均已尝试;可幂等重试
 }
 ```
 
@@ -227,19 +238,22 @@ moon run examples/signer_swap          # 换 verify 算法三幕(HMAC-SHA512/CMA
 
 | 入口(`@moongard`) | 作用 |
 |---|---|
-| `GuardConfig::make(issuer~, audience~, access_ttl_ms~, refresh_ttl_ms~)` | 配置(drift 默认 5000ms) |
-| `issue(config, signer, now, sub, typ, jti)` | 签发(纯函数,Result;空 sub/jti 拒,sid 空) |
+| `GuardConfig::make(issuer~, audience~, access_ttl_ms~, refresh_ttl_ms~, allowed_drift_ms?)` | 配置校验构造(Result[GuardConfig, ConfigError];drift 默认 5000ms) |
+| `issue(config, signer, now, sub, typ, jti)` | 签发(纯函数,Result;空 sub/jti 拒、期限溢出 TimeOverflow,sid 空) |
 | `issue_with_sid(config, signer, now, sub, typ, jti, sid)` | 签发并绑定会话族号(空 sid 拒) |
-| `issue_session(config, signer, store, now, sub, family_id, access_jti, refresh_jti)` | async 登录:双票 + 入账(Result[_, IssueErr]) |
-| `revoke_session(store, revocations, family_id, access_jti, expires_at)` | async 登出:三项吊销 best-effort,错误聚合(Array[StoreError]) |
+| `issue_session(config, signer, store, now, sub, family_id, access_jti, refresh_jti)` | async 登录:双票 + 入账(Result[_, SessionErr]) |
+| `revoke_session(store, revocations, family_id, access_jti, expires_at)` | async 登出:要求标识非空,三项 best-effort,错误聚合(Result[Unit, SessionErr]) |
 | `verify(config, verifier, now, token)` | 校验(任一 typ) |
 | `verify_for(config, verifier, now, token, typ)` | 带门校验 |
 | `refresh(config, signer, verifier, store, now, token, next_jti, protocol?)` | async 换发(旋转 + 重放撤 refresh 全族) |
-| `refresh_session(config, signer, verifier, store, revocations, now, token, next_jti, protocol?)` | async 会话换发:重放时强制撤 access 族 |
+| `refresh_session(config, signer, verifier, store, revocations, now, token, next_jti, protocol?)` | async 会话换发:重放时强制撤 access 族,空 next_jti Input |
 | `Guard::new(config~, verifier~, revocations~, resolve~, dispatch~, audit?, protocol?)` | 四段门单构造点 |
 | `Guard::run(now, token, req)` | 过门 |
-| `KeyRingVerifier::new(keys)` | 多钥校验环(旧钥/新钥宽限) |
+| `KeyRingVerifier::new(keys)` | 多钥校验环(旧钥/新钥宽限;不可变快照) |
 | trait 六位 | `Signer` `Verifier` `Cipher` `RefreshStore` `RevocationStore` `AuthProtocol` |
+| `Claims::sub()/sid()/iss()/aud()/iat()/exp()/typ()/jti()` | Claims 只读访问器 |
+| `AuditEvent::stage()/sub()/jti()/ok()/detail()` | 审计事件只读访问器 |
+| `GuardConfig::issuer()/audience()/allowed_drift_ms()/access_ttl_ms()/refresh_ttl_ms()` | 配置只读访问器 |
 
 | 入口(`@handler`) | 作用 |
 |---|---|
@@ -255,36 +269,43 @@ moon run examples/signer_swap          # 换 verify 算法三幕(HMAC-SHA512/CMA
 | `Ed25519Signer::new(seed)` / `Ed25519Signer::with_kid` | Ed25519 签名(+验签) |
 | `Ed25519Verifier::new(public)` / `with_kid(public, kid)` | Ed25519 纯验签器 |
 | `AesGcmCipher::new(key)` | AEAD 密封面 |
-| `MemRefreshStore::new / sweep / sweep_after` | 内存族谱账本(async trait;put 重复 jti 返回 Conflict) |
-| `MemRevocationStore::new / sweep` | 内存吊销表(async trait) |
+| `MemRefreshStore::new / sweep / sweep_after` | 单进程内存参考账本(async trait;put 重复 jti 返回 Conflict;内部表私有) |
+| `MemRevocationStore::new / sweep` | 单进程内存吊销表(async trait;内部墓碑私有) |
 
 ## 错误面
 
 ```
-VerifyErr   Malformed(线形/编码/定型败) · BadMac(签名/kid 不符或篡改)
+VerifyErr   Malformed(线形/编码/定型败,含空 sub/jti) · BadMac(签名/kid 不符或篡改)
             · Expired(claims;含 exp<=iat) · NotYetValid(claims)
             · WrongIssuer(claims) · WrongAudience(claims) · WrongType(claims)
+ConfigError EmptyIssuer · EmptyAudience · NonPositiveAccessTtl
+            · NonPositiveRefreshTtl · NegativeAllowedDrift
 StoreError  Backend(message)(存储故障;核心一律 fail-closed)
             · Conflict(message)(键已存在;put 不覆盖)
-IssueErr    EmptySub · EmptyJti · EmptySid · Store(StoreError)
+IssueErr    EmptySub · EmptyJti · EmptySid · TimeOverflow · Store(StoreError)
+SessionInputErr  EmptySub · EmptyJti · EmptyFamilyId · SameJti
+SessionErr  Input(SessionInputErr) · TimeOverflow · Store(StoreError)
+            · RevokeFailed(Array[StoreError])
 HookError   Failed(message)(resolve/dispatch/audit 钩子失败;hooks 为 noraise,
             panic/abort 属进程级失败,不作为 HookError;fail-closed)
 RefreshErr  Verify(内含 VerifyErr;Expired = 重新认证信号)
             · UnknownToken(mac 过但账本无记录) · Replayed(family)(已撤族)
             · Revoked(claims) · NextCollision(后继 jti 已存在,零消费)
-            · Store(StoreError) · Issue(IssueErr)(签发入参/后继字段非法)
+            · Store(StoreError) · Issue(IssueErr)(签发入参/后继字段非法/期限溢出)
+            · Input(SessionInputErr)(会话入口输入非法)
             · RevokeFailed(Array[StoreError])(重放时撤 access 族失败)
 GuardErr    Verify(内含) · Revoked(含族吊销) · Unresolved(sub)
             · Store(StoreError) · Resolve(HookError) · Dispatch(HookError)
-            · Audit(HookError)
+            · Audit(HookError)(仅审计失败) · AuditFailed(GuardDualErr{primary, audit})
 ```
 
 语义五条:核心面全 `Result`/`Option` 化,无 abort 无 trap;hooks、协议与
 存储扩展点及公开 async API 均为 `noraise`,预期失败只走 `Result`
 (panic/abort 属进程级失败);mac 校验前
 的错误不携带载荷,mac 后的错误携带 claims 供审计;拒绝一律无 oracle;
-存储/钩子/审计失败一律 fail-closed;`revoke_session` 尽力完成全部吊销并
-聚合错误,便于幂等重试。
+存储/钩子/审计失败一律 fail-closed;审计与主因同时失败经 `GuardDualErr`
+保留两者;`revoke_session` 尽力完成全部吊销并聚合成 `SessionErr`,便于
+幂等重试。
 
 ## 设计边界
 
@@ -295,19 +316,25 @@ plugin 可以自行放行，文档承诺限定为“协议不能跳过核心验�
 
 | 扩展点 | 形 |
 |---|---|
+`Claims` / `AuditEvent` 为只读不透明值（经稳定访问器读取）；`GuardConfig`
+只能经校验构造。
+
 | `Signer` / `Verifier` / `Cipher` / `AuthProtocol`(算法/信封协议面) | trait |
 | `RefreshStore` / `RevocationStore`(多式共享状态,async + Result) | trait |
 | `resolve` / `dispatch` / `audit`(单钩子,Result + HookError) | 闭包 |
-| TTL / drift / issuer / audience | 字段配置 |
+| TTL / drift / issuer / audience | 校验构造配置(`GuardConfig::make` → `Result`) |
 | 核心验证序、Claims 形状、typ 门、refresh 原子消费语义 | **钉死** |
 
 已知边界(0.x):`Cipher` 与 AES-GCM adapter 是独立能力，认证/refresh
-主链尚未调用它，也未实现生产记录加密或 rekey；低层 `refresh` 重放只撤
-refresh family(不绑定第二个存储)，access 的即时失效由
-`RevocationStore`(含按 sid 的族吊销)与 `revoke_session` 管理——高层
-`refresh_session` 会在重放分支强制撤 access 族，直接用低层 `refresh` 的
-消费方须自行调用；`revoke_session` 为 best-effort，三项均尝试并聚合返回，
-可用同一参数幂等重试；CMAC 未随
+主链尚未调用它；低层 `refresh` 重放只撤 refresh family(不绑定第二个存储)，
+access 的即时失效由 `RevocationStore`(含按 sid 的族吊销)与
+`revoke_session` 管理——高层 `refresh_session` 会在重放分支强制撤 access
+族，直接用低层 `refresh` 的消费方须自行调用；`revoke_session` 为
+best-effort，三项均尝试并聚合返回，可用同一参数幂等重试。G 边界:
+`Mem*Store` 定位为单进程参考实现，不是跨线程生产存储(核心不引入锁)；
+记录加密与 rekey 归持久化适配器，采用带 `key_id`/`version` 的封装，核心
+不内置半套加密协议；`KeyRingVerifier` 保持不可变快照，动态换钥由适配器
+原子替换引用，核心不引入可变密钥环。CMAC 未随
 `adapter/mooncry` 出厂(`signer_swap` 内自行封装),Ed25519 已出厂。
 另外:refresh 无内置审计回调(消费方按错误分支自行审计);Claims 固定字段
 不内置 scopes/extra 扩展位;严格一次性旋转要求客户端串行化刷新(并发刷新/

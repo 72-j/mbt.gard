@@ -21,11 +21,19 @@ Guardian 式认证管道框架。本卷 = 协议形态定谳 + 升级演进锚:�
   完成,已用再现 = 重放,整族 refresh 撤销(D-G3)。
 - 线形 = `v1.<kid>.<payload>.<mac>` 四段无垫 base64url;payload 为定序 JSON
   claims(`sub/sid/iss/aud/iat/exp/typ/jti`),`kid` 为密钥标识。
-- 签发入口 `issue`/`issue_with_sid`/`issue_session` 返回 `Result[_, IssueErr]`,
-  校验空 `sub`/`jti`/`sid`;存储 `put` 对已存在 `jti` 返回 `StoreError::Conflict`,
-  不静默覆盖。
+- 签发入口 `issue`/`issue_with_sid` 返回 `Result[_, IssueErr]`、`issue_session`
+  返回 `Result[_, SessionErr]`;统一校验空 `sub`/`jti`/`sid`/`family_id` 与
+  `access_jti == refresh_jti`(独立 `SessionInputErr`,不伪装 `StoreError`);
+  `verify` 对空 `sub`/`jti` 统一按 `Malformed` 拒;存储 `put` 对已存在 `jti`
+  返回 `StoreError::Conflict`,不静默覆盖。
+- `GuardConfig::make` 返回 `Result[GuardConfig, ConfigError]`,构造期校验
+  issuer/audience 非空、TTL > 0、allowed_drift_ms >= 0;核心不做运行期归一化。
+- 时间算术:签发/换发做 checked 加法,不可表示返回 `TimeOverflow`;verify 的
+  drift 比较、sweep_after 清理与撤族期限用饱和加法,溢出不回绕/不早删。
+- `Claims`/`AuditEvent` 为只读不透明值(稳定访问器读取);`GuardConfig` 只能
+  经校验构造;存储协议对象(`RefreshRecord` 等)作为显式版本化契约维护。
 - 默认 bearer 校验序:版本/分段 → 解码 → `Verifier.verify(kid,payload,mac)`
-  → 定型 → iss/aud → 时间窗(漂移界),拒绝短路带原因。开放 `AuthProtocol`
+  → 定型(含空 sub/jti 拒) → iss/aud → 时间窗(漂移界),拒绝短路带原因。开放 `AuthProtocol`
   只能按 `TokenType` 把外部凭据解包为 `SignedPayload`;核心随后固定执行同一
   验签与 claims 链(D-G10),access 与 refresh 同走该口。`AuthProtocol::extract`
   与存储 trait 方法均为 `noraise`,预期失败走 `Result`。
@@ -40,7 +48,8 @@ Guardian 式认证管道框架。本卷 = 协议形态定谳 + 升级演进锚:�
 算法落 **HMAC-SHA256**(对称)或 **Ed25519**(非对称,可分发验签),实现住
 adapter/mooncry(D-G6)。现阶段出厂实现含 `HmacSha256Signer`、
 `Ed25519Signer`/`Ed25519Verifier`(纯验签器)与 AES-GCM Cipher;
-`KeyRingVerifier` 支持新旧 kid 并行宽限轮换。
+`KeyRingVerifier` 支持新旧 kid 并行宽限轮换,是不可变快照(动态换钥由适配器
+原子替换引用,核心不提供可变密钥环)。
 
 不变式:换算法 = 换 adapter 包,核心与消费方零改;换算法 ≠ 关校验。
 
@@ -84,15 +93,15 @@ adapter(D-G6 同构)——YAGNI,不预铺。
 |---|---|---|---|
 | 外信封格式 | bearer `v1.<kid>.<payload>.<mac>` | JWT / COSE / 二进制包装经 AuthProtocol `extract(raw, typ)` 解包(access/refresh 通用) | 仍交 SignedPayload;核心 claims 与验证链固定 |
 | 签名算法 | **已落:HMAC-SHA256 + Ed25519**(adapter/mooncry,RFC 4231 KAT 过 trait)+ AES-GCM Cipher;`Signer`/`Verifier` 拆分 + `KeyRingVerifier` | 后量子 ↔ 多钥环扩展 | `Signer`/`Verifier` trait 即接口 |
-| 存储 | G1 memstore 已落(族谱+吊销表+sweep_after,TTL 墓碑);`RefreshStore`/`RevocationStore` 全 async + `noraise` + `Result[_,StoreError]`,fail-closed;`put` 重复 jti 报 `Conflict` 不覆盖 | CouchDB / redis 以事务、Lua 或等价 CAS 实现同一线性化契约 | `RefreshStore`/`RevocationStore` trait |
-| 会话 | `Claims.sid` 绑 family;`issue_session`/`revoke_session`(best-effort 聚合)/`refresh_session`(重放强制撤 access 族);Guard 吊销核支持按族 | 多会话管理扩展 | 低层 `refresh` 只撤 refresh 族;access 靠 `RevocationStore` 族墓碑 |
-| **管线** | **G2 runner 已落**(Guard[TSubj,TReq,TResp] 四段:verify→revocation→resolve→dispatch,段段审计;Guard/FlexDoor 字段不透明;hooks 为 `noraise` 且返回 `Result[_,HookError]` fail-closed;`Guard::run` 等公开 async API 同为 `noraise`) | 段增删/审计分流 | 段间纯值;AuthProtocol 只解包;核心固定验签与 claims;拒绝短路带原因 |
+| 存储 | G1 memstore 已落(单进程参考实现,内部表私有;族谱+吊销表+sweep_after,TTL 墓碑);`RefreshStore`/`RevocationStore` 全 async + `noraise` + `Result[_,StoreError]`,fail-closed;`put` 重复 jti 报 `Conflict` 不覆盖 | CouchDB / redis 以事务、Lua 或等价 CAS 实现同一线性化契约;记录加密/rekey 归持久化适配器(带 key_id/version 封装) | `RefreshStore`/`RevocationStore` trait |
+| 会话 | `Claims.sid` 绑 family(Claims 只读不透明,访问器读取);`issue_session`/`revoke_session`(best-effort 聚合 `SessionErr::RevokeFailed`,独立 `SessionInputErr` 校验空标识)/`refresh_session`(重放强制撤 access 族);Guard 吊销核支持按族 | 多会话管理扩展 | 低层 `refresh` 只撤 refresh 族;access 靠 `RevocationStore` 族墓碑 |
+| **管线** | **G2 runner 已落**(Guard[TSubj,TReq,TResp] 四段:verify→revocation→resolve→dispatch,段段审计;Guard/FlexDoor 字段不透明;hooks 为 `noraise` 且返回 `Result[_,HookError]` fail-closed;`Guard::run` 等公开 async API 同为 `noraise`;错误分支双失败返回 `GuardErr::AuditFailed(GuardDualErr{primary,audit})`) | 段增删/审计分流 | 段间纯值;AuthProtocol 只解包;核心固定验签与 claims;拒绝短路带原因 |
 | 信道 | **在位 PSK-CR(已通);备位 Noise IKpsk2(A2 评审上座)** | NK/KK/XX/签名挑战/TLS/ML-KEM 按需 | 信道永不在本仓;SessionKeys 唯一交换物 |
 | 口令拉伸 | 框架外 | `PasswordHasher` trait(触发才立) | 慢哈希不进校验路 |
 | hooks 异步色 | async fn 型零 import;hooks 为 `noraise` 且显式 `Result[_,HookError]` fail-closed(panic/abort 属进程级失败) | 段级错误策略扩展 | 核心零依赖 |
 | 会话认证协议 | **AuthProtocol trait 已落**(TokenProtocol 缺省;`extract(raw, typ)`;`protocol?` 可选举参;refresh 同口) | 自定义信封 = 新解码 impl | 协议不能直接产出 Claims;核心验证链与短路固定 |
 
-## 附录、设计决策表(D-G1~G20;公开版)
+## 附录、设计决策表(D-G1~D-G23;公开版)
 
 | # | 裁定 |
 |---|---|
@@ -100,13 +109,13 @@ adapter(D-G6 同构)——YAGNI,不预铺。
 | D-G2 | 时间注入纯函数化:`now : Int64` 参数进,核心不读钟 |
 | D-G3 | refresh 旋转由存储层单次原子 `rotate` 完成:旧票消费、重放撤 refresh family、后继碰撞与新记录入账不可拆分;`next_jti` 冲突零消费 |
 | D-G4 | 四段管线 verify→revocation→resolve→dispatch,段段审计,段间纯值,拒绝短路带原因 |
-| D-G5 | allowed_drift 配置化,默认 5000ms;构造期注入,无全局无环境变量 |
+| D-G5 | `GuardConfig::make` 构造期校验(issuer/audience 非空、TTL>0、allowed_drift_ms>=0)并返回 `Result[_, ConfigError]`;drift 默认 5000ms,无全局无环境变量 |
 | D-G6 | Signer/Verifier/Cipher trait 在核心,实现在 adapter/mooncry;核心不 import mooncry |
 | D-G7 | 安全信道(PSK-CR / HKDF / GCM seq-IV / 滑窗)不进本框架,住 moonkcp secchan |
 | D-G8 | 文档律:moduledoc 即教程,示例内嵌可跑形 |
 | D-G9 | 模块名 moongard(MoonGard),Apache-2.0;受众 = 所有需要在 MoonBit 里做认证的服务作者 |
 | D-G10 | 扩展面三档:多式有状态 = trait、单钩子 = 闭包、验签/claims 链 = 核心固定；AuthProtocol 按 typ 仅解包成 SignedPayload，不得直接认领 Claims |
-| D-G11 | audit 钩子显式 `Result[Unit, HookError]`,hooks 统一走 `noraise` + `Result` 错误通道,失败即 fail-closed;panic/abort 属进程级失败,不转为 `HookError` |
+| D-G11 | audit 钩子显式 `Result[Unit, HookError]`,hooks 统一走 `noraise` + `Result` 错误通道,失败即 fail-closed;error 分支审计同时失败返回 `GuardErr::AuditFailed(GuardDualErr{primary, audit})` 保留主因;panic/abort 属进程级失败,不转为 `HookError` |
 | D-G12 | hooks 全 async 型(案 A 定谳):async fn 型语言级,零 import 可写字段/定义/传参直调;async trait 方法已证——核心保零依赖 |
 | D-G13 | Guard 单构造点收拢全部钩子:消费方一处组装,不零散传参 |
 | D-G14 | 加密供应商维持 mooncry;experimental_crypto 为补件库(getrandom/noise 按子包取用);moonvault 经评审否决 |
@@ -116,5 +125,8 @@ adapter(D-G6 同构)——YAGNI,不预铺。
 | D-G18 | style 廊:每目录 = 一家方言的活代码包(型 = 核心正门,方言 = 侧门);首录 style/handler——DoorHandler 三具名回调 + mount 接线 |
 | D-G19 | 会话认证信封位走 trait 非 enum:AuthProtocol + TokenProtocol 缺省，`extract(raw, typ)` noraise + `protocol?` 可选举参；协议只交 SignedPayload，核心固定验签/claims/typ；构造期钉死禁在线协商 |
 | D-G20 | 柔性规程四分法:部署期换算法 → trait;运行期换行为 → 回调(热换走 swap 形);部署期调数值 → 字段配置;安全语义/线形/封闭枚举 → 钉死并写明 |
+| D-G21 | 时间算术:签发/换发期限 checked 加法,不可表示返回 `TimeOverflow`;verify 的 drift 比较、sweep_after 清理与撤族期限饱和加法,溢出不回绕/不提前删除 |
+| D-G22 | 标识不变量:verify 统一按 `Malformed` 拒绝空 sub/jti(旧票与自定义协议同门);会话入口用独立 `SessionInputErr`/`SessionErr` 校验空标识与同 jti,不伪装 `StoreError` |
+| D-G23 | 0.x 边界:Mem*Store 单进程参考实现(非跨线程生产存储,核心不引入锁);加密/rekey 归持久化适配器(带 key_id/version 封装);`KeyRingVerifier` 不可变快照、动态换钥由适配器原子替换;核心不引入可变密钥环或半套加密协议 |
 
 > 完整设计卷(含考据与评审底账)为内部工作卷,未随仓发布;本表为对外锚点。

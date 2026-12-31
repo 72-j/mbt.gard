@@ -14,7 +14,8 @@
 主体就是 `sub` 字符串;请求/应答走 `Json`——零泛型、零 async 标注
 (asyncness 从 trait 继承,你一个字母都不用写)。回调是 `noraise`:预期
 拒绝用返回值表达(`admit` 返回 false);panic/abort 属进程级失败,不是
-可恢复错误。
+可恢复错误。`AuditEvent` 只读不透明,字段经 `e.stage()`/`sub()`/`jti()`/
+`ok()`/`detail()` 访问。
 
 ## 实现一份门房
 
@@ -46,7 +47,7 @@ pub impl @handler.DoorHandler for MyDoor with fn audit(
   self : MyDoor,
   e : @moongard.AuditEvent,
 ) -> Unit {
-  println("[audit] \{e.stage} ok=\{e.ok} \{e.detail}")
+  println("[audit] \{e.stage()} ok=\{e.ok()} \{e.detail()}")
 }
 ```
 

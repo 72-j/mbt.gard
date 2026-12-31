@@ -45,9 +45,12 @@ let resp = door.run(now_ms(), access_token, req) // 泛型 TReq/TResp 任意
 - hooks 为 `noraise`,显式返回 `Result[_, HookError]`:resolve/dispatch/audit
   任一失败都 fail-closed(`GuardErr::Resolve/Dispatch/Audit`),不静默放行。
   预期失败必须放进 `Result`;panic/abort 属进程级失败,不会被包装成可恢复的
-  `HookError`。`Guard::run` 与公开 async API 同为 `noraise`。
+  `HookError`。`Guard::run` 与公开 async API 同为 `noraise`。错误分支审计
+  同时失败时返回结构化双错误
+  `GuardErr::AuditFailed(GuardDualErr{primary, audit})`,保留排障主因。
 - `Guard` 字段不透明:只能经 `Guard::new` 构造,外部不可篡改内部钩子/
-  配置/协议槽。
+  配置/协议槽。`Claims`/`AuditEvent` 同为只读不透明值,经稳定访问器读取
+  (`claims.sub()`、`e.stage()` 等);`GuardConfig` 只能经校验构造。
 - 业务错误仍**不走** `GuardErr`——dispatch 的 `Resp` 可自行表达业务失败;
   `HookError` 只代表钩子基础设施失败(查库/审计 sink 故障等)。
 
@@ -61,7 +64,8 @@ let resp = door.run(now_ms(), access_token, req) // 泛型 TReq/TResp 任意
 | `Store(StoreError)` | revocation | 吊销存储故障(fail-closed) |
 | `Resolve(HookError)` | resolve | resolve 钩子失败(fail-closed) |
 | `Dispatch(HookError)` | dispatch | dispatch 钩子失败(fail-closed) |
-| `Audit(HookError)` | audit | 审计 sink 失败(fail-closed) |
+| `Audit(HookError)` | audit | 仅审计失败(成功路径;fail-closed) |
+| `AuditFailed(GuardDualErr{primary, audit})` | 错误段+audit | 结构化双错误:保留 primary 并标明审计失败 |
 
 ## 认证信封换挡(AuthProtocol)
 

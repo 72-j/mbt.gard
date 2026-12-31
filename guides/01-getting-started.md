@@ -22,12 +22,15 @@ import {
 ## 2. 配置与签名者
 
 ```moonbit
-let config = @moongard.GuardConfig::make(
+let config = match @moongard.GuardConfig::make(
   issuer="demo-iss",
   audience="demo-app",
   access_ttl_ms=60000L,      // access 票 60 秒
   refresh_ttl_ms=600000L,    // refresh 票 10 分钟
-)
+) {
+  Ok(config) => config
+  Err(e) => // ConfigError:空 issuer/audience、非正 TTL 或负 drift
+}
 // 真实部署:key 来自启动期口令/PSK 拉伸(见 05 篇慢哈希律)
 let signer = @mooncry.HmacSha256Signer::new(Bytes::make(32, b'\x11'))
 ```
@@ -52,7 +55,9 @@ let token = match @moongard.issue(
 ```
 
 `issue` / `issue_with_sid` 返回 `Result[_, IssueErr]`,空 `sub`/`jti`/`sid`
-显式拒;`issue_session` 同理。
+与期限溢出显式拒;`issue_session` 返回 `Result[_, SessionErr]`(独立
+`SessionInputErr` 校验空标识与同 jti);`verify` 对空 `sub`/`jti` 按
+`Malformed` 拒。
 
 ## 4. 一键起门(预设形)
 
@@ -82,7 +87,9 @@ match door.run(now_ms(), token.token, Json::string("读空间 doc1")) {
 | `Unresolved(sub)` | 陌生人 | admit 回 false:名单没这个人 |
 | `Verify(Expired)` | 票过期 | 用 access 过了 TTL+drift;去换发(见 03 篇) |
 | `Verify(BadMac)` | 签名不符 | 票被改过，或签名/验签钥匙/算法不匹配 |
+| `Verify(Malformed)` | 线形/claims/空标识非法 | 不是有效票或载荷缺必填标识 |
 | `Verify(WrongType)` | 型不符 | 拿 refresh 票走 access 门(反之亦然) |
+| `AuditFailed(dual)` | 主因+审计同时失败 | 看 `dual.primary` 与 `dual.audit` |
 | `Revoked` | 已吊销 | 登出或紧急停门后 |
 
 ## 7. 下一步

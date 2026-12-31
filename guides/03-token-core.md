@@ -28,7 +28,7 @@ kid = 签发密钥标识;sid = 会话族号(与 refresh family_id 对齐,空串=
 // 返回 Result[Issued, IssueErr]:空 sub/jti 为 EmptySub / EmptyJti
 let issued = match @moongard.issue(config, signer, now, "alice", @moongard.TokenType::Access, "jti-1") {
   Ok(issued) => issued
-  Err(e) => // 入参非法,拒绝签发
+  Err(e) => // IssueErr:空标识或期限溢出 TimeOverflow
 }
 
 // 校验(任一 typ)
@@ -40,11 +40,13 @@ let r2 = @moongard.verify_for(config, signer, now, token, @moongard.TokenType::A
 
 `verify` 系列接受 `&Verifier`(Hmac/Ed25519 实现同时可验签);`refresh` 为
 async 函数(存储 trait 为 async + `Result`),并发正确性仍由 `rotate` 契约承载。
-签发入口 `issue`/`issue_with_sid` 校验空 `sub`/`jti`/`sid` 并返回
-`Result[_, IssueErr]`;`issue_session` 同形,重复 refresh `jti` 经存储 `put`
-返回 `IssueErr::Store(StoreError::Conflict(_))`。
-claims 固定八字段(`sub/sid/iss/aud/iat/exp/typ/jti`),不内置 scopes/extra
-扩展位;额外声明请在外层信封或业务层承载。
+签发入口 `issue`/`issue_with_sid` 校验空 `sub`/`jti`/`sid`、期限 checked 拒绝
+溢出并返回 `Result[_, IssueErr]`;`verify` 对空 `sub`/`jti` 按 `Malformed` 拒;
+`issue_session` 返回 `Result[_, SessionErr]`(独立 `SessionInputErr` 校验空标识与
+`access_jti == refresh_jti`,重复 refresh `jti` 经存储 `put` 返回
+`SessionErr::Store(StoreError::Conflict(_))`)。
+claims 固定八字段(`sub/sid/iss/aud/iat/exp/typ/jti`),只读不透明值经稳定
+访问器读取(`claims.sub()` 等),不内置 scopes/extra 扩展位。
 
 严格一次性旋转:同一 refresh 票的并发刷新或响应丢失后原样重试会命中
 `used` → `Replayed` 并撤全族。客户端必须串行化刷新;需要幂等重试的消费方
@@ -56,15 +58,21 @@ claims 固定八字段(`sub/sid/iss/aud/iat/exp/typ/jti`),不内置 scopes/extra
 `allowed_drift = 5000ms`;时钟不同步的集群可放大:
 
 ```moonbit
-let loose : @moongard.GuardConfig = {
-  issuer: "demo-iss", audience: "demo-app",
-  allowed_drift_ms: 60000L,
-  access_ttl_ms: 60000L, refresh_ttl_ms: 600000L,
+let loose = match @moongard.GuardConfig::make(
+  issuer="demo-iss", audience="demo-app",
+  access_ttl_ms=60000L, refresh_ttl_ms=600000L,
+  allowed_drift_ms=60000L,
+) {
+  Ok(config) => config
+  Err(e) => // ConfigError
 }
 ```
 
-异常兜底:负 TTL 在 `issue`/`refresh` 处按 0 处理;负 `allowed_drift_ms`
-按 0 处理;`exp <= iat` 的票一律按 `Expired` 拒绝。
+配置校验:`GuardConfig::make` 构造期拒绝空 issuer/audience、非正 TTL 与负
+`allowed_drift_ms`(返回 `ConfigError`),不做运行期归一化。时间算术:签发/
+换发期限 checked 加法,不可表示返回 `TimeOverflow`;verify 的 drift 比较、
+清理与撤族期限饱和加法,不因回绕误拒/提前删除;`exp <= iat` 的票一律按
+`Expired` 拒绝。
 
 ## 换发与旋转(会话续命)
 
@@ -102,7 +110,8 @@ match @moongard.refresh(config, signer, signer, store, now, old_token, "jti-new"
 `refresh_session(config, signer, verifier, store, revocations, now, token, next_jti)`:
 底层委托同一个 `refresh`(不绑定第二个 Store);命中 `Replayed(family)` 时
 强制调用 `revoke_session` 撤销该族 access 墓碑后再返回 `Replayed(family)`,
-撤族存储失败返回 `RefreshErr::RevokeFailed(errors)`。
+撤族存储失败返回 `RefreshErr::RevokeFailed(errors)`;空 `next_jti` 返回
+`RefreshErr::Input(SessionInputErr::EmptyJti)`。
 
 ```moonbit
 match @moongard.refresh_session(
@@ -115,15 +124,18 @@ match @moongard.refresh_session(
 }
 ```
 
-登出/吊销用 `revoke_session`:三项吊销 best-effort 全部尝试后聚合错误,
-已成功部分保持生效,可用同一参数幂等重试(`access_jti` 传空串只按族吊销):
+登出/吊销用 `revoke_session`:要求 `family_id`/`access_jti` 非空(空标识返回
+`SessionErr::Input(SessionInputErr::...)`,不伪装 `StoreError`);三项吊销
+best-effort 全部尝试后聚合错误,已成功部分保持生效,可用同一参数幂等重试:
 
 ```moonbit
 match @moongard.revoke_session(
   store, revocations, family_id, access_jti, expires_at,
 ) {
   Ok(_) => ()
-  Err(errors) => // Array[StoreError]:各项失败聚合;按失败项重试即可
+  Err(@moongard.SessionErr::RevokeFailed(errors)) => // Array[StoreError]:按失败项重试
+  Err(@moongard.SessionErr::Input(_)) => // 空 family_id/access_jti
+  Err(e) => // 其他会话错误
 }
 ```
 
@@ -136,15 +148,20 @@ match @moongard.revoke_session(
 
 | 错误 | 含义 | 处置建议 |
 |---|---|---|
-| `Malformed(_)` | 线形/编码/定型败 | 不是本框架签的票,直接拒 |
+| `Malformed(_)` | 线形/编码/定型败,或空 sub/jti | 不是本框架签的票或载荷缺标识,直接拒 |
 | `BadMac` | 签名不符(篡改/异钥) | 安全事件,记审计 |
 | `Expired(claims)` | 过期或 `exp <= iat` 畸形时间窗(带 claims 供审计) | access → 引导刷新;refresh → 回登录 |
 | `NotYetValid(claims)` | 生效未到(未来票) | 查两端时钟 |
 | `WrongIssuer / WrongAudience` | iss/aud 不配 | 多系统混用票,配置错了 |
-| `IssueErr::EmptySub / EmptyJti / EmptySid` | 签发入参含空 sub/jti/sid | 检查调用方注入值(issue/issue_with_sid/issue_session) |
-| `IssueErr::Store(StoreError)` | 会话签发入账失败(如 jti 已存在 `Conflict`) | 换 jti 重试/查存储;不覆盖原记录 |
+| `IssueErr::EmptySub / EmptyJti / EmptySid` | 签发入参含空 sub/jti/sid | 检查调用方注入值(issue/issue_with_sid) |
+| `IssueErr::TimeOverflow` | 签发期限 now+ttl 超出 Int64 | 检查注入的钟/TTL |
+| `IssueErr::Store(StoreError)` | 入账失败(如 jti 已存在 `Conflict`) | 换 jti 重试/查存储;不覆盖原记录 |
+| `SessionErr::Input(SessionInputErr)` | 会话入口空 sub/jti/family_id 或同 jti | 检查调用方会话参数 |
+| `SessionErr::Store(StoreError)` | issue_session 入账失败(含 `Conflict`) | 换 jti 重试/查存储 |
+| `SessionErr::RevokeFailed(errors)` | 三项吊销中部分失败(已成功项保留) | 用同一参数幂等重试 |
 | `RefreshErr::Store(StoreError)` | 存储后端故障 | fail-closed;可重试/告警,勿吞 |
-| `RefreshErr::Issue(IssueErr)` | 签发入参或后继 family_id 非法 | 检查注入的 jti/family |
+| `RefreshErr::Issue(IssueErr)` | 签发入参/后继 family_id 非法或期限溢出 | 检查注入的 jti/family/TTL |
+| `RefreshErr::Input(SessionInputErr)` | refresh_session 空 next_jti 等会话输入非法 | 检查调用方参数 |
 | `RefreshErr::RevokeFailed(errors)` | 重放时撤 access 族失败 | 吊销存储故障;可幂等重试 |
 | `WrongType(claims)` | access/refresh 走错门 | 用 `verify_for` 钉死每扇门的 typ |
 

@@ -17,7 +17,8 @@ pub(open) trait Verifier {
 
 ///|
 /// 多钥校验环:按 token 的 `kid` 选钥,支持旧钥/新钥并行宽限期。
-/// 宽限期结束后移除旧钥即可;未知 kid 一律验签失败(无 oracle)。
+/// 保持不可变快照(动态换钥由适配器原子替换整个引用,核心不提供可变密钥环
+/// 或锁);宽限期结束后移除旧钥即可;未知 kid 一律验签失败(无 oracle)。
 pub struct KeyRingVerifier {
   keys : Array[(String, &Verifier)]
 }
@@ -51,7 +52,8 @@ pub extend KeyRingVerifier with Verifier::{verify}
 
 ///|
 /// AEAD 面(可选腿):封/启。核心定义,adapter/mooncry 提供 AES-GCM 实现
-/// (D-G6);该能力尚未接入认证与 refresh 主链。
+/// (D-G6);该能力尚未接入认证与 refresh 主链。记录加密与 rekey 归持久化
+/// 适配器(采用带 key_id/version 的封装),核心不内置半套加密协议。
 pub(open) trait Cipher {
   fn seal(Self, plaintext : Bytes, nonce : Bytes, aad : Bytes) -> Bytes
   fn open(Self, ciphertext : Bytes, nonce : Bytes, aad : Bytes) -> Bytes?
