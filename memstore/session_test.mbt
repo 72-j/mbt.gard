@@ -133,12 +133,24 @@ async test "memstore 吊销表:TTL 过期与 sweep" {
     Ok(b) => assert_true(b)
     Err(_) => abort("revoked 应成功")
   }
+  match rev.revoked("jti-x", 2000L) {
+    Ok(b) => assert_true(b)
+    Err(_) => abort("revoked 应成功")
+  }
   match rev.revoked("jti-x", 2001L) {
     Ok(b) => assert_false(b)
     Err(_) => abort("revoked 应成功")
   }
   match rev.family_revoked("fam-x", 2999L) {
     Ok(b) => assert_true(b)
+    Err(_) => abort("family_revoked 应成功")
+  }
+  match rev.family_revoked("fam-x", 3000L) {
+    Ok(b) => assert_true(b)
+    Err(_) => abort("family_revoked 应成功")
+  }
+  match rev.family_revoked("fam-x", 3001L) {
+    Ok(b) => assert_false(b)
     Err(_) => abort("family_revoked 应成功")
   }
   assert_eq(mem.sweep(2001L), 1)
