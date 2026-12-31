@@ -104,6 +104,17 @@ match @moongard.refresh(config, signer, signer, store, now, old_token, "jti-new"
 强制调用 `revoke_session` 撤销该族 access 墓碑后再返回 `Replayed(family)`,
 撤族存储失败返回 `RefreshErr::RevokeFailed(errors)`。
 
+```moonbit
+match @moongard.refresh_session(
+  config, signer, signer, store, revocations, now, refresh_token, next_jti,
+) {
+  Ok(r) => // 正常换发:新 refresh 入同族
+  Err(@moongard.RefreshErr::Replayed(family)) => // refresh 族已撤,access 族也已强制吊销
+  Err(@moongard.RefreshErr::RevokeFailed(errors)) => // 重放已确认但撤 access 族失败;可重试 revoke_session
+  Err(e) => // 其他错误
+}
+```
+
 > 账本清扫注意:memstore 应优先用
 > `sweep_after(now, config.allowed_drift_ms)`，让记录活过 verify 的 drift
 > 窗。只用 `sweep(now)` 会在漂移窗内把已用票清掉，使重放降级为

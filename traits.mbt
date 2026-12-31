@@ -50,7 +50,8 @@ pub impl Verifier for KeyRingVerifier with fn verify(
 pub extend KeyRingVerifier with Verifier::{verify}
 
 ///|
-/// AEAD 面(可选腿):封/启。G0 仅定义,G3 落 mooncry 实现(D-G6)。
+/// AEAD 面(可选腿):封/启。核心定义,adapter/mooncry 提供 AES-GCM 实现
+/// (D-G6);该能力尚未接入认证与 refresh 主链。
 pub(open) trait Cipher {
   fn seal(Self, plaintext : Bytes, nonce : Bytes, aad : Bytes) -> Bytes
   fn open(Self, ciphertext : Bytes, nonce : Bytes, aad : Bytes) -> Bytes?
