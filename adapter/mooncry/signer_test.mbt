@@ -1,5 +1,5 @@
 // signer_test.mbt — G3 罐:真加密面(RFC 4231 KAT / issue-verify 回环+
-// 篡改拒 / AES-GCM 回环+负向 / Ed25519 与 KeyRing 轮换)。
+// 篡改拒 / Ed25519 与 KeyRing 轮换)。
 
 ///|
 let g3_key : Bytes = Bytes::make(32, b'\x2b')
@@ -123,72 +123,6 @@ test "G3 HMAC-SHA256 RFC 4231 其余向量过 Signer/Verifier trait" {
     ),
     "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2",
   )
-}
-
-///|
-test "G3 AES-GCM 过 Cipher trait:回环/撕尾拒/篡改拒" {
-  let cipher : &@moongard.Cipher = @mooncry.AesGcmCipher::new(g3_key)
-  let nonce = Bytes::make(12, b'\x07')
-  let aad = @utf8.encode("door:admin")
-  let envelope = cipher.seal(@utf8.encode("open sesame"), nonce, aad)
-  match cipher.open(envelope, nonce, aad) {
-    Some(pt) =>
-      assert_eq(
-        @lib.bytes_to_hex(pt),
-        @lib.bytes_to_hex(@utf8.encode("open sesame")),
-      )
-    None => abort("GCM 回环应绿")
-  }
-  // 撕尾(tag 不足 16B)→ None
-  assert_true(
-    cipher.open(envelope[0:envelope.length() - 1].to_owned(), nonce, aad)
-    is None,
-  )
-  // 篡改 ct 首字节 → None(认证失败统一 None,无 oracle)
-  let broken = Bytes::makei(envelope.length(), fn(i) {
-    if i == 0 {
-      let flipped = envelope[i].to_int() ^ 1
-      flipped.to_byte()
-    } else {
-      envelope[i]
-    }
-  })
-  assert_true(cipher.open(broken, nonce, aad) is None)
-  // 篡改 tag 末字节 → None(认证失败统一 None,无 oracle)
-  let n = envelope.length()
-  let broken_tag = Bytes::makei(n, fn(i) {
-    if i == n - 1 {
-      let flipped = envelope[i].to_int() ^ 1
-      flipped.to_byte()
-    } else {
-      envelope[i]
-    }
-  })
-  assert_true(cipher.open(broken_tag, nonce, aad) is None)
-}
-
-///|
-test "G3 AES-GCM 负向:错 key/错 nonce/错 AAD 均拒" {
-  let cipher : &@moongard.Cipher = @mooncry.AesGcmCipher::new(g3_key)
-  let nonce = Bytes::make(12, b'\x07')
-  let aad = @utf8.encode("door:admin")
-  let envelope = cipher.seal(@utf8.encode("secret"), nonce, aad)
-  let wrong_key : &@moongard.Cipher = @mooncry.AesGcmCipher::new(
-    Bytes::make(32, b'\x2c'),
-  )
-  assert_true(wrong_key.open(envelope, nonce, aad) is None)
-  assert_true(cipher.open(envelope, Bytes::make(12, b'\x08'), aad) is None)
-  assert_true(cipher.open(envelope, nonce, @utf8.encode("door:other")) is None)
-  // 短密文(不足 tag 16B)在拆包前直接拒
-  assert_true(cipher.open(b"", nonce, aad) is None)
-  assert_true(cipher.open(Bytes::make(15, b'\x00'), nonce, aad) is None)
-  assert_true(cipher.open(Bytes::make(16, b'\x00'), nonce, aad) is None)
-  // 空明文往返
-  let empty_env = cipher.seal(b"", nonce, aad)
-  match cipher.open(empty_env, nonce, aad) {
-    Some(pt) => assert_eq(pt.length(), 0)
-    None => abort("空明文往返应成功")
-  }
 }
 
 ///|

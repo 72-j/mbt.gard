@@ -51,15 +51,6 @@ pub impl Verifier for KeyRingVerifier with fn verify(
 pub extend KeyRingVerifier with Verifier::{verify}
 
 ///|
-/// AEAD 面(可选腿):封/启。核心定义,adapter/mooncry 提供 AES-GCM 实现
-/// (D-G6);该能力尚未接入认证与 refresh 主链。记录加密与 rekey 归持久化
-/// 适配器(采用带 key_id/version 的封装),核心不内置半套加密协议。
-pub(open) trait Cipher {
-  fn seal(Self, plaintext : Bytes, nonce : Bytes, aad : Bytes) -> Bytes
-  fn open(Self, ciphertext : Bytes, nonce : Bytes, aad : Bytes) -> Bytes?
-}
-
-///|
 /// 存储协议 v1 协议对象:refresh 族谱记录。同 family_id = 同一会话的历次
 /// refresh 串(重放检测撤全族的底座,D-G3)。used = 已消费(再现即重放);
 /// revoked = 族被撤(盗用或登出)。版本号不属于本对象(序列化编码归具体

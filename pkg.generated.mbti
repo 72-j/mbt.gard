@@ -289,11 +289,6 @@ pub(open) trait AuthProtocol {
   async fn extract(Self, String, TokenType) -> Result[SignedPayload, VerifyErr] noraise
 }
 
-pub(open) trait Cipher {
-  fn seal(Self, Bytes, Bytes, Bytes) -> Bytes
-  fn open(Self, Bytes, Bytes, Bytes) -> Bytes?
-}
-
 pub(open) trait RefreshStore {
   async fn put(Self, String, RefreshRecord) -> Result[Unit, StoreError] noraise
   async fn get(Self, String) -> Result[RefreshRecord?, StoreError] noraise
