@@ -181,8 +181,8 @@ async test "fault: revoke_session 吊销表故障显式上抛" {
 struct PartialRevocationStore {
   mut family_calls : Int32
   mut single_calls : Int32
-  fail_family : Bool
-  fail_single : Bool
+  mut fail_family : Bool
+  mut fail_single : Bool
   family_tomb : Map[String, Int64]
   single_tomb : Map[String, Int64]
 }
@@ -306,5 +306,39 @@ async test "fault: revoke_session 三项全失败聚合三错" {
       assert_true(errs[2] is @moongard.StoreError::Backend(_))
     }
     Ok(_) => abort("三项全失败应返回三错")
+  }
+}
+
+///|
+async test "fault: revoke_session 部分失败后可用同参数幂等重试" {
+  let mem = @memstore.MemRefreshStore::new()
+  let store : &@moongard.RefreshStore = mem
+  let _ = login(store, "fam-retry", "jti-retry-r")
+  let partial = PartialRevocationStore::new(true, true)
+  let rev : &@moongard.RevocationStore = partial
+  match
+    @moongard.revoke_session(store, rev, "fam-retry", "jti-retry-a", 1700000L) {
+    Err(errs) => {
+      assert_eq(errs.length(), 2)
+      assert_true(errs[0] is @moongard.StoreError::Backend(_))
+      assert_true(errs[1] is @moongard.StoreError::Backend(_))
+    }
+    Ok(_) => abort("首轮应部分失败")
+  }
+  // 故障恢复后同参数重试:refresh 撤族保持幂等,吊销存储补齐余下两项
+  partial.fail_family = false
+  partial.fail_single = false
+  match
+    @moongard.revoke_session(store, rev, "fam-retry", "jti-retry-a", 1700000L) {
+    Ok(_) => ()
+    Err(_) => abort("故障恢复后同参数重试应成功")
+  }
+  match rev.family_revoked("fam-retry", 1000000L) {
+    Ok(true) => ()
+    _ => abort("重试后 family 墓碑应已落")
+  }
+  match rev.revoked("jti-retry-a", 1000000L) {
+    Ok(true) => ()
+    _ => abort("重试后 access jti 墓碑应已落")
   }
 }
