@@ -497,3 +497,32 @@ async test "fault: refresh_session 重放撤族两项失败聚合 RevokeFailed" 
     _ => abort("双重撤族失败应返回 RevokeFailed 聚齐两错")
   }
 }
+
+///|
+async test "fault: revoke_session refresh 撤族失败仍完成吊销存储两项" {
+  let wrapper = ReplayedButRevokeFailsStore::{
+    inner: @memstore.MemRefreshStore::new(),
+  }
+  let store : &@moongard.RefreshStore = wrapper
+  let _ = login(store, "fam-firstfail", "jti-firstfail-r")
+  let revocations = @memstore.MemRevocationStore::new()
+  let rev : &@moongard.RevocationStore = revocations
+  match
+    @moongard.revoke_session(
+      store, rev, "fam-firstfail", "jti-firstfail-a", 1700000L,
+    ) {
+    Err(errs) => {
+      assert_eq(errs.length(), 1)
+      assert_true(errs[0] is @moongard.StoreError::Backend(_))
+    }
+    Ok(_) => abort("refresh 撤族失败应返回 Err")
+  }
+  match rev.family_revoked("fam-firstfail", 1000000L) {
+    Ok(true) => ()
+    _ => abort("access 族墓碑应在首项失败后仍已落")
+  }
+  match rev.revoked("jti-firstfail-a", 1000000L) {
+    Ok(true) => ()
+    _ => abort("access jti 墓碑应在首项失败后仍已落")
+  }
+}
