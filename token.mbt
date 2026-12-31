@@ -15,8 +15,10 @@ pub(all) struct Issued {
 
 ///|
 /// 已解包但尚未验签的凭据。协议实现只能产出该值，不能直接声明认证后的
-/// Claims；核心固定执行 Signer.verify、claims 解析、时间窗与 typ 校验。
+/// Claims；核心固定执行 Verifier.verify、claims 解析、时间窗与 typ 校验。
+/// `kid` 是签发密钥标识,验签方按它选钥。
 pub(all) struct SignedPayload {
+  kid : String
   payload : Bytes
   mac : Bytes
 }
@@ -63,14 +65,21 @@ pub fn issue(
   }
   let payload = claims_wire(claims)
   let mac = signer.sign(payload)
-  { token: b64url_encode(payload) + "." + b64url_encode(mac), claims, }
+  let kid = signer.key_id()
+  let wire = "v1." +
+    b64url_encode(@utf8.encode(kid)) +
+    "." +
+    b64url_encode(payload) +
+    "." +
+    b64url_encode(mac)
+  { token: wire, claims, }
 }
 
 ///|
-/// 校验默认 bearer 线形并完成核心固定验证链。
+/// 校验默认 v1.<kid>.<payload>.<mac> 线形并完成核心固定验证链。
 pub fn verify(
   config : GuardConfig,
-  signer : &Signer,
+  verifier : &Verifier,
   now : Int64,
   token : String,
 ) -> Result[Claims, VerifyErr] {
@@ -78,40 +87,50 @@ pub fn verify(
     Ok(value) => value
     Err(e) => return Err(e)
   }
-  verify_signed(config, signer, now, signed)
+  verify_signed(config, verifier, now, signed)
 }
 
 ///|
-/// 默认 bearer 信封解包:分段、base64url 解码。只解包,不认证。
+/// 默认 bearer 信封解包:校验版本前缀、四段分段、base64url 解码与 kid 非空。
+/// 只解包,不认证。
 fn decode_signed_payload(token : String) -> Result[SignedPayload, VerifyErr] {
   if token.length() > MAX_WIRE_TOKEN_LEN {
     return Err(VerifyErr::Malformed("token 超出最大长度"))
   }
-  let (payload_seg, mac_seg) = match split_dot(token) {
-    Some(pair) => pair
-    None =>
-      return Err(VerifyErr::Malformed("需两段 base64url 以 '.' 分隔"))
+  let parts = token.split(".").collect()
+  if parts.length() != 4 {
+    return Err(VerifyErr::Malformed("需 v1.<kid>.<payload>.<mac> 四段"))
   }
-  let payload = match b64url_decode(payload_seg) {
+  if !parts[0].equal_to_string("v1") {
+    return Err(VerifyErr::Malformed("不支持的 token 版本"))
+  }
+  let kid = match b64url_decode(parts[1]) {
+    Some(b) => @utf8.decode_lossy(b)
+    None => return Err(VerifyErr::Malformed("kid 段非 base64url"))
+  }
+  if kid.is_empty() {
+    return Err(VerifyErr::Malformed("kid 为空"))
+  }
+  let payload = match b64url_decode(parts[2]) {
     Some(b) => b
     None => return Err(VerifyErr::Malformed("载荷段非 base64url"))
   }
-  let mac = match b64url_decode(mac_seg) {
+  let mac = match b64url_decode(parts[3]) {
     Some(b) => b
     None => return Err(VerifyErr::Malformed("mac 段非 base64url"))
   }
-  Ok({ payload, mac, })
+  Ok({ kid, payload, mac, })
 }
 
 ///|
 /// 核心固定验证链:mac 核先于 claims 解析,随后 iss/aud 与时间窗。
 fn verify_signed(
   config : GuardConfig,
-  signer : &Signer,
+  verifier : &Verifier,
   now : Int64,
   signed : SignedPayload,
 ) -> Result[Claims, VerifyErr] {
-  if signer.verify(signed.payload, signed.mac) == false {
+  if verifier.verify(signed.kid, signed.payload, signed.mac) == false {
     return Err(VerifyErr::BadMac)
   }
   let claims = match claims_of_wire(signed.payload) {
@@ -147,12 +166,12 @@ fn verify_signed(
 /// 核心固定验证链 + typ 门。门面与 AuthProtocol 接入均不得绕过。
 fn verify_signed_for(
   config : GuardConfig,
-  signer : &Signer,
+  verifier : &Verifier,
   now : Int64,
   signed : SignedPayload,
   typ : TokenType,
 ) -> Result[Claims, VerifyErr] {
-  let claims = match verify_signed(config, signer, now, signed) {
+  let claims = match verify_signed(config, verifier, now, signed) {
     Ok(c) => c
     Err(e) => return Err(e)
   }
@@ -166,7 +185,7 @@ fn verify_signed_for(
 /// 带门校验:typ 不对即 WrongType(门面用——access 门不收 refresh)。
 pub fn verify_for(
   config : GuardConfig,
-  signer : &Signer,
+  verifier : &Verifier,
   now : Int64,
   token : String,
   typ : TokenType,
@@ -175,27 +194,7 @@ pub fn verify_for(
     Ok(value) => value
     Err(e) => return Err(e)
   }
-  verify_signed_for(config, signer, now, signed, typ)
-}
-
-///|
-/// 末点分段;前段余点交给 b64url 字符集校验兜底('.' 不在字母表 → Malformed)。
-fn split_dot(token : String) -> (StringView, StringView)? {
-  let n = token.length()
-  let mut dot = -1
-  let mut i = 0
-  while i < n {
-    if token[i].to_int() == 46 {
-      dot = i
-      i = n
-    } else {
-      i += 1
-    }
-  }
-  if dot < 0 {
-    return None
-  }
-  Some((token[0:dot], token[dot + 1:n]))
+  verify_signed_for(config, verifier, now, signed, typ)
 }
 
 ///|

@@ -58,7 +58,7 @@ pub impl AuthProtocol for TokenProtocol with fn extract_access(
 /// 不假设任何用户库(Resolver 消费方实现,茗篇 §2.6)。
 pub(all) struct Guard[TSubj, TReq, TResp] {
   config : GuardConfig
-  signer : &Signer
+  verifier : &Verifier
   revocations : &RevocationStore
   protocol : &AuthProtocol
   resolve : async (String) -> TSubj?
@@ -74,7 +74,7 @@ pub(all) struct Guard[TSubj, TReq, TResp] {
 /// protocol 可省——省略即缺省 bearer token(D-G19)。
 pub fn[TSubj, TReq, TResp] Guard::new(
   config~ : GuardConfig,
-  signer~ : &Signer,
+  verifier~ : &Verifier,
   revocations~ : &RevocationStore,
   resolve~ : async (String) -> TSubj?,
   dispatch~ : async (TSubj, TReq) -> TResp,
@@ -85,7 +85,7 @@ pub fn[TSubj, TReq, TResp] Guard::new(
     Some(p) => p
     None => TokenProtocol::new()
   }
-  { config, signer, revocations, protocol, resolve, dispatch, audit, }
+  { config, verifier, revocations, protocol, resolve, dispatch, audit, }
 }
 
 ///|
@@ -142,7 +142,7 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
     Ok(signed) =>
       verify_signed_for(
         self.config,
-        self.signer,
+        self.verifier,
         now,
         signed,
         TokenType::Access,

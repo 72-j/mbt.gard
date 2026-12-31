@@ -11,9 +11,7 @@ async fn main {
     access_ttl_ms=60000L,
     refresh_ttl_ms=600000L,
   )
-  let signer : &@moongard.Signer = @mooncry.HmacSha256Signer::new(
-    Bytes::make(32, b'\x11'),
-  )
+  let signer = @mooncry.HmacSha256Signer::new(Bytes::make(32, b'\x11'))
   let family_store = @memstore.MemRefreshStore::new()
   let store : &@moongard.RefreshStore = family_store
   let revocations : &@moongard.RevocationStore = @memstore.MemRevocationStore::new()
@@ -49,7 +47,7 @@ async fn main {
   println("== 2 四段门:verify → revocation → resolve → dispatch ==")
   let door : @moongard.Guard[String, String, String] = @moongard.Guard::new(
     config~,
-    signer~,
+    verifier=signer,
     revocations~,
     resolve=fn(sub : String) -> String? {
       if sub == "alice" {
@@ -73,7 +71,15 @@ async fn main {
   println("== 3 换发:旧票作废,新票入族 ==")
   let mut latest = refresh.token
   match
-    @moongard.refresh(config, signer, store, 3000L, refresh.token, "jti-r2") {
+    @moongard.refresh(
+      config,
+      signer,
+      signer,
+      store,
+      3000L,
+      refresh.token,
+      "jti-r2",
+    ) {
     Ok(r) => {
       latest = r.refresh.token
       println("新 refresh 入族 \{r.family_id}(旧票 jti-r1 已标 used)")
@@ -83,7 +89,15 @@ async fn main {
   println("")
   println("== 4 重放:已用旧票再现 → 撤全族 ==")
   match
-    @moongard.refresh(config, signer, store, 4000L, refresh.token, "jti-r3") {
+    @moongard.refresh(
+      config,
+      signer,
+      signer,
+      store,
+      4000L,
+      refresh.token,
+      "jti-r3",
+    ) {
     Err(@moongard.RefreshErr::Replayed(family)) =>
       println("重放戳穿!族 \{family} 已全族作废")
     Err(e) => println("意外 → \{e.to_repr()}")
@@ -91,7 +105,8 @@ async fn main {
   }
   println("")
   println("== 5 族谱尽戮:换发来的新票也活不成 ==")
-  match @moongard.refresh(config, signer, store, 5000L, latest, "jti-r4") {
+  match
+    @moongard.refresh(config, signer, signer, store, 5000L, latest, "jti-r4") {
     Err(@moongard.RefreshErr::Revoked(c)) =>
       println("新票 \{c.jti} 随族殉葬 → 回握手重登录")
     Err(e) => println("意外 → \{e.to_repr()}")
@@ -100,7 +115,10 @@ async fn main {
   println("")
   println("== 6 篡改:载荷首码元翻转 → BadMac ==")
   let n = access.token.length()
-  let tampered = "f" + access.token[1:n].to_owned()
+  let kid_head = if access.token[3:4] == "a" { "b" } else { "a" }
+  let tampered = access.token[0:3].to_owned() +
+    kid_head +
+    access.token[4:n].to_owned()
   match @moongard.verify(config, signer, 2000L, tampered) {
     Err(@moongard.VerifyErr::BadMac) =>
       println("BadMac 戳穿,拒绝不带载荷")

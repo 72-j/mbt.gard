@@ -8,11 +8,11 @@ import {
 // Values
 pub fn issue(GuardConfig, &Signer, Int64, String, TokenType, String) -> Issued
 
-pub async fn refresh(GuardConfig, &Signer, &RefreshStore, Int64, String, String) -> Result[Refreshed, RefreshErr]
+pub async fn refresh(GuardConfig, &Signer, &Verifier, &RefreshStore, Int64, String, String) -> Result[Refreshed, RefreshErr]
 
-pub fn verify(GuardConfig, &Signer, Int64, String) -> Result[Claims, VerifyErr]
+pub fn verify(GuardConfig, &Verifier, Int64, String) -> Result[Claims, VerifyErr]
 
-pub fn verify_for(GuardConfig, &Signer, Int64, String, TokenType) -> Result[Claims, VerifyErr]
+pub fn verify_for(GuardConfig, &Verifier, Int64, String, TokenType) -> Result[Claims, VerifyErr]
 
 // Errors
 
@@ -45,14 +45,14 @@ pub fn Claims::to_repr(Self) -> @debug.Repr
 
 pub(all) struct Guard[TSubj, TReq, TResp] {
   config : GuardConfig
-  signer : &Signer
+  verifier : &Verifier
   revocations : &RevocationStore
   protocol : &AuthProtocol
   resolve : async (String) -> TSubj?
   dispatch : async (TSubj, TReq) -> TResp
   audit : (async (AuditEvent) -> Unit)?
 }
-pub fn[TSubj, TReq, TResp] Guard::new(config~ : GuardConfig, signer~ : &Signer, revocations~ : &RevocationStore, resolve~ : async (String) -> TSubj?, dispatch~ : async (TSubj, TReq) -> TResp, audit? : async (AuditEvent) -> Unit, protocol? : &AuthProtocol) -> Self[TSubj, TReq, TResp]
+pub fn[TSubj, TReq, TResp] Guard::new(config~ : GuardConfig, verifier~ : &Verifier, revocations~ : &RevocationStore, resolve~ : async (String) -> TSubj?, dispatch~ : async (TSubj, TReq) -> TResp, audit? : async (AuditEvent) -> Unit, protocol? : &AuthProtocol) -> Self[TSubj, TReq, TResp]
 pub async fn[TSubj, TReq, TResp] Guard::run(Self[TSubj, TReq, TResp], Int64, String, TReq) -> Result[TResp, GuardErr]
 
 #derive(Eq, @debug.Debug)
@@ -87,6 +87,13 @@ pub(all) struct Issued {
 pub fn Issued::equal(Self, Self) -> Bool
 pub fn Issued::not_equal(Self, Self) -> Bool
 pub fn Issued::to_repr(Self) -> @debug.Repr
+
+pub struct KeyRingVerifier {
+  keys : Array[(String, &Verifier)]
+}
+pub fn KeyRingVerifier::new(Array[(String, &Verifier)]) -> Self
+pub fn KeyRingVerifier::verify(Self, String, Bytes, Bytes) -> Bool
+pub impl Verifier for KeyRingVerifier
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RefreshErr {
@@ -134,6 +141,7 @@ pub(all) enum RotateOutcome {
 }
 
 pub(all) struct SignedPayload {
+  kid : String
   payload : Bytes
   mac : Bytes
 }
@@ -204,6 +212,10 @@ pub(open) trait RevocationStore {
 }
 
 pub(open) trait Signer {
+  fn key_id(Self) -> String
   fn sign(Self, Bytes) -> Bytes
-  fn verify(Self, Bytes, Bytes) -> Bool
+}
+
+pub(open) trait Verifier {
+  fn verify(Self, String, Bytes, Bytes) -> Bool
 }

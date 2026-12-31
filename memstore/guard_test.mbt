@@ -40,7 +40,7 @@ fn g2_guard(
 ) -> @moongard.Guard[DUser, String, String] {
   @moongard.Guard::new(
     config=g1_config(),
-    signer=g1_signer(),
+    verifier=g1_signer(),
     revocations~,
     resolve=fn(name : String) -> DUser? { g2_resolve(name) },
     dispatch=fn(u : DUser, req : String) { g2_dispatch(u, req) },
@@ -140,7 +140,7 @@ async test "G2 匿名 async 钩子字面量:语法探针转正罐" {
   g2_log.events.clear()
   let door = @moongard.Guard::new(
     config=g1_config(),
-    signer=g1_signer(),
+    verifier=g1_signer(),
     revocations=@memstore.MemRevocationStore::new(),
     resolve=fn(name : String) -> DUser? { Some({ name, }) },
     dispatch=fn(u : DUser, _req : String) -> String { "\{u.name}!" },
@@ -160,7 +160,7 @@ async test "G2 初级方言:audit 可省(吞流 no-op),五参起步" {
   g2_log.events.clear()
   let door = @moongard.Guard::new(
     config=g1_config(),
-    signer=g1_signer(),
+    verifier=g1_signer(),
     revocations=@memstore.MemRevocationStore::new(),
     resolve=fn(name : String) -> DUser? { Some({ name, }) },
     dispatch=fn(u : DUser, _req : String) -> String { "\{u.name}:ok" },
@@ -186,6 +186,7 @@ pub impl @moongard.AuthProtocol for ForgeProtocol with fn extract_access(
 ) -> Result[@moongard.SignedPayload, @moongard.VerifyErr] {
   let _ = (self, raw)
   Ok({
+    kid: "forged",
     payload: @utf8.encode("{\"sub\":\"master\"}"),
     mac: @utf8.encode("forged"),
   })
@@ -214,7 +215,7 @@ async test "G2 协议换挡:自定义信封仍走核心验签与 claims 链" {
   g2_log.events.clear()
   let door = @moongard.Guard::new(
     config=g1_config(),
-    signer=g1_signer(),
+    verifier=g1_signer(),
     revocations=@memstore.MemRevocationStore::new(),
     resolve=fn(name : String) -> DUser? { Some({ name, }) },
     dispatch=fn(u : DUser, _req : String) -> String { "\{u.name}:ok" },
@@ -235,7 +236,7 @@ async test "G2 协议伪造:只能交待验载荷,核心 BadMac 拒" {
   g2_log.events.clear()
   let door = @moongard.Guard::new(
     config=g1_config(),
-    signer=g1_signer(),
+    verifier=g1_signer(),
     revocations=@memstore.MemRevocationStore::new(),
     resolve=fn(name : String) -> DUser? { Some({ name, }) },
     dispatch=fn(u : DUser, _req : String) -> String { u.name },
@@ -255,7 +256,7 @@ async test "G2 协议换型:有效 refresh 票过 access 门仍 WrongType" {
   g2_log.events.clear()
   let door = @moongard.Guard::new(
     config=g1_config(),
-    signer=g1_signer(),
+    verifier=g1_signer(),
     revocations=@memstore.MemRevocationStore::new(),
     resolve=fn(name : String) -> DUser? { Some({ name, }) },
     dispatch=fn(u : DUser, _req : String) -> String { u.name },

@@ -32,12 +32,13 @@ pub(all) struct Refreshed {
 pub async fn refresh(
   config : GuardConfig,
   signer : &Signer,
+  verifier : &Verifier,
   store : &RefreshStore,
   now : Int64,
   token : String,
   next_jti : String,
 ) -> Result[Refreshed, RefreshErr] {
-  let old = match verify_for(config, signer, now, token, TokenType::Refresh) {
+  let old = match verify_for(config, verifier, now, token, TokenType::Refresh) {
     Ok(c) => c
     Err(e) => return Err(RefreshErr::Verify(e))
   }

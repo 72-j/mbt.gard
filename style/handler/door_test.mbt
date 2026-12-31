@@ -45,7 +45,7 @@ fn hd_config() -> @moongard.GuardConfig {
 }
 
 ///|
-fn hd_signer() -> &@moongard.Signer {
+fn hd_signer() -> @mooncry.HmacSha256Signer {
   @mooncry.HmacSha256Signer::new(Bytes::make(32, b'\x21'))
 }
 
@@ -59,7 +59,7 @@ async test "handler 方言:三回调 mount,全链绿+审计四行" {
   }
   let door = @handler.mount(
     config=hd_config(),
-    signer=hd_signer(),
+    verifier=hd_signer(),
     revocations=@memstore.MemRevocationStore::new(),
     handler~,
   )
@@ -92,7 +92,7 @@ async test "handler 方言:陌生人 resolve 拒,审计三行带拒因" {
   }
   let door = @handler.mount(
     config=hd_config(),
-    signer=hd_signer(),
+    verifier=hd_signer(),
     revocations=@memstore.MemRevocationStore::new(),
     handler~,
   )
@@ -121,7 +121,7 @@ async test "handler 方言:坏票 verify 拒,单行拒因 malformed" {
   }
   let door = @handler.mount(
     config=hd_config(),
-    signer=hd_signer(),
+    verifier=hd_signer(),
     revocations=@memstore.MemRevocationStore::new(),
     handler~,
   )
@@ -136,7 +136,7 @@ async test "handler 方言:demo 预设一键起门(名单+回声+上屏)" {
   let handler = @handler.FlexDoor::demo(allow=["alice"], prefix="[p] ")
   let door = @handler.mount(
     config=hd_config(),
-    signer=hd_signer(),
+    verifier=hd_signer(),
     revocations=@memstore.MemRevocationStore::new(),
     handler~,
   )

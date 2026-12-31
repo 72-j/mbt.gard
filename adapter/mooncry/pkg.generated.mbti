@@ -18,13 +18,40 @@ pub fn AesGcmCipher::open(Self, Bytes, Bytes, Bytes) -> Bytes?
 pub fn AesGcmCipher::seal(Self, Bytes, Bytes, Bytes) -> Bytes
 pub impl @moongard.Cipher for AesGcmCipher
 
+pub struct Ed25519Signer {
+  seed : Bytes
+  public : Bytes
+  kid : String
+}
+pub fn Ed25519Signer::key_id(Self) -> String
+pub fn Ed25519Signer::new(Bytes) -> Self
+pub fn Ed25519Signer::public_key(Self) -> Bytes
+pub fn Ed25519Signer::sign(Self, Bytes) -> Bytes
+pub fn Ed25519Signer::verify(Self, String, Bytes, Bytes) -> Bool
+pub fn Ed25519Signer::with_kid(Bytes, String) -> Self
+pub impl @moongard.Signer for Ed25519Signer
+pub impl @moongard.Verifier for Ed25519Signer
+
+pub struct Ed25519Verifier {
+  public : Bytes
+  kid : String
+}
+pub fn Ed25519Verifier::new(Bytes) -> Self
+pub fn Ed25519Verifier::verify(Self, String, Bytes, Bytes) -> Bool
+pub fn Ed25519Verifier::with_kid(Bytes, String) -> Self
+pub impl @moongard.Verifier for Ed25519Verifier
+
 pub struct HmacSha256Signer {
   key : Bytes
+  kid : String
 }
+pub fn HmacSha256Signer::key_id(Self) -> String
 pub fn HmacSha256Signer::new(Bytes) -> Self
 pub fn HmacSha256Signer::sign(Self, Bytes) -> Bytes
-pub fn HmacSha256Signer::verify(Self, Bytes, Bytes) -> Bool
+pub fn HmacSha256Signer::verify(Self, String, Bytes, Bytes) -> Bool
+pub fn HmacSha256Signer::with_kid(Bytes, String) -> Self
 pub impl @moongard.Signer for HmacSha256Signer
+pub impl @moongard.Verifier for HmacSha256Signer
 
 // Type aliases
 

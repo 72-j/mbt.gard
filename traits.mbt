@@ -1,12 +1,53 @@
 // traits.mbt — 扩展面 trait(D-G10:多式有状态面走 trait;单钩子闭包归 Guard,G2 落)
 
 ///|
-/// 签名面:mac 签发/核验。核心只定义,实现在 adapter/mooncry(G3);
+/// 签名面:mac 签发。核心只定义,实现在 adapter/mooncry(G3);
 /// 换算法 ≠ 关校验——verify 段调用序是框架私产,不开放回调(D-G10)。
 pub(open) trait Signer {
+  fn key_id(Self) -> String
   fn sign(Self, payload : Bytes) -> Bytes
-  fn verify(Self, payload : Bytes, mac : Bytes) -> Bool
 }
+
+///|
+/// 验签面:只持公钥/共享钥均可实现;`kid` 为 token 携带的密钥标识,
+/// 多钥轮换时按 kid 选钥(缺失/不符验签失败)。
+pub(open) trait Verifier {
+  fn verify(Self, kid : String, payload : Bytes, mac : Bytes) -> Bool
+}
+
+///|
+/// 多钥校验环:按 token 的 `kid` 选钥,支持旧钥/新钥并行宽限期。
+/// 宽限期结束后移除旧钥即可;未知 kid 一律验签失败(无 oracle)。
+pub struct KeyRingVerifier {
+  keys : Array[(String, &Verifier)]
+}
+
+///|
+/// 构造:每项 = (kid, verifier)。若同 kid 重复,先匹配者生效。
+pub fn KeyRingVerifier::new(
+  keys : Array[(String, &Verifier)],
+) -> KeyRingVerifier {
+  { keys, }
+}
+
+///|
+pub impl Verifier for KeyRingVerifier with fn verify(
+  self,
+  kid : String,
+  payload : Bytes,
+  mac : Bytes,
+) -> Bool {
+  for pair in self.keys {
+    let (k, verifier) = pair
+    if k == kid && verifier.verify(kid, payload, mac) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+pub extend KeyRingVerifier with Verifier::{verify}
 
 ///|
 /// AEAD 面(可选腿):封/启。G0 仅定义,G3 落 mooncry 实现(D-G6)。

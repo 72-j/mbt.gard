@@ -21,13 +21,13 @@ pub(open) trait DoorHandler {
 /// 挂载:回调 trait → 四段门(框架代接线,audit 直通 handler.audit)。
 pub fn mount(
   config~ : @moongard.GuardConfig,
-  signer~ : &@moongard.Signer,
+  verifier~ : &@moongard.Verifier,
   revocations~ : &@moongard.RevocationStore,
   handler~ : &DoorHandler,
 ) -> @moongard.Guard[String, Json, Json] {
   @moongard.Guard::new(
     config~,
-    signer~,
+    verifier~,
     revocations~,
     resolve=async fn(sub : String) -> String? {
       match handler.admit(sub) {

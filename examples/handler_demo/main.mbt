@@ -48,12 +48,10 @@ async fn main {
     access_ttl_ms=60000L,
     refresh_ttl_ms=600000L,
   )
-  let signer : &@moongard.Signer = @mooncry.HmacSha256Signer::new(
-    Bytes::make(32, b'\x33'),
-  )
+  let signer = @mooncry.HmacSha256Signer::new(Bytes::make(32, b'\x33'))
   let door = @handler.mount(
     config~,
-    signer~,
+    verifier=signer,
     revocations=@memstore.MemRevocationStore::new(),
     handler=Reception::{ allow: "alice", },
   )
@@ -89,8 +87,11 @@ async fn main {
   println("")
   println("── 伪造票:verify 段拒 ──")
   let n = alice.token.length()
-  match
-    door.run(1000L, "f" + alice.token[1:n].to_owned(), Json::string("越权")) {
+  let kid_head = if alice.token[3:4] == "a" { "b" } else { "a" }
+  let tampered = alice.token[0:3].to_owned() +
+    kid_head +
+    alice.token[4:n].to_owned()
+  match door.run(1000L, tampered, Json::string("越权")) {
     Ok(_) => println("  ?!伪造竟过")
     Err(e) => println("  拒 → \{e.to_repr()}")
   }

@@ -21,14 +21,31 @@ fn toy_digest(salt : Int32, payload : Bytes) -> Bytes {
 }
 
 ///|
+impl @moongard.Signer for ToySigner with fn key_id(self) -> String {
+  ignore(self)
+  "toy"
+}
+
+///|
 impl @moongard.Signer for ToySigner with fn sign(self, payload) -> Bytes {
   toy_digest(self.salt, payload)
 }
 
 ///|
-impl @moongard.Signer for ToySigner with fn verify(self, payload, mac) -> Bool {
-  toy_digest(self.salt, payload) == mac
+impl @moongard.Verifier for ToySigner with fn verify(
+  self,
+  kid : String,
+  payload : Bytes,
+  mac : Bytes,
+) -> Bool {
+  kid == "toy" && toy_digest(self.salt, payload) == mac
 }
+
+///|
+pub extend ToySigner with @moongard.Signer::{key_id, sign}
+
+///|
+pub extend ToySigner with @moongard.Verifier::{verify}
 
 ///|
 fn g1_config() -> @moongard.GuardConfig {
@@ -41,9 +58,8 @@ fn g1_config() -> @moongard.GuardConfig {
 }
 
 ///|
-fn g1_signer() -> &@moongard.Signer {
-  let toy : ToySigner = { salt: 11, }
-  toy
+fn g1_signer() -> ToySigner {
+  { salt: 11, }
 }
 
 ///|
@@ -202,6 +218,7 @@ async test "G1 旋转换新:旧票作废,新票同族有效" {
     @moongard.refresh(
       g1_config(),
       g1_signer(),
+      g1_signer(),
       store,
       1000001L,
       first.token,
@@ -238,6 +255,7 @@ async test "G1 重放检测:已用票再现报 Replayed 并撤全族" {
   let _ = @moongard.refresh(
     g1_config(),
     g1_signer(),
+    g1_signer(),
     store,
     1000001L,
     first.token,
@@ -247,6 +265,7 @@ async test "G1 重放检测:已用票再现报 Replayed 并撤全族" {
   match
     @moongard.refresh(
       g1_config(),
+      g1_signer(),
       g1_signer(),
       store,
       1000002L,
@@ -269,6 +288,7 @@ async test "G1 族谱尽戮:撤族后连新票也拒" {
     @moongard.refresh(
       g1_config(),
       g1_signer(),
+      g1_signer(),
       store,
       1000001L,
       first.token,
@@ -280,6 +300,7 @@ async test "G1 族谱尽戮:撤族后连新票也拒" {
   let _ = @moongard.refresh(
     g1_config(),
     g1_signer(),
+    g1_signer(),
     store,
     1000002L,
     first.token,
@@ -289,6 +310,7 @@ async test "G1 族谱尽戮:撤族后连新票也拒" {
   match
     @moongard.refresh(
       g1_config(),
+      g1_signer(),
       g1_signer(),
       store,
       1000003L,
@@ -313,6 +335,7 @@ async test "G1 过期 refresh:Verify(Expired) 即回握手信号" {
     @moongard.refresh(
       g1_config(),
       g1_signer(),
+      g1_signer(),
       store,
       1605001L,
       first.token,
@@ -329,6 +352,7 @@ async test "G1 伪造票:线形坏 → Verify 包裹上抛" {
   match
     @moongard.refresh(
       g1_config(),
+      g1_signer(),
       g1_signer(),
       store,
       1000000L,
@@ -355,6 +379,7 @@ async test "G1 账本无记录:mac 过也拒 UnknownToken" {
   match
     @moongard.refresh(
       g1_config(),
+      g1_signer(),
       g1_signer(),
       store,
       1000000L,
@@ -389,6 +414,7 @@ async test "G1 显式吊销:revoked 位直拒" {
   match
     @moongard.refresh(
       g1_config(),
+      g1_signer(),
       g1_signer(),
       store,
       1000000L,
@@ -450,6 +476,7 @@ async test "G1 后继 jti 碰撞:零消费、零覆盖" {
     @moongard.refresh(
       g1_config(),
       g1_signer(),
+      g1_signer(),
       store,
       1000001L,
       first.token,
@@ -509,6 +536,7 @@ async test "G1 换发门拒 access 票:Verify(WrongType)" {
     @moongard.refresh(
       g1_config(),
       g1_signer(),
+      g1_signer(),
       store,
       1000000L,
       access.token,
@@ -547,6 +575,7 @@ async test "G1 旋转单点:refresh 只走 store.rotate 一次" {
   counting.puts = 0
   let res = @moongard.refresh(
     g1_config(),
+    g1_signer(),
     g1_signer(),
     store,
     1000001L,

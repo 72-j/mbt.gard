@@ -19,6 +19,12 @@ priv enum StubSigner {
 }
 
 ///|
+impl @moongard.Signer for StubSigner with fn key_id(self : StubSigner) -> String {
+  ignore(self)
+  "stub"
+}
+
+///|
 impl @moongard.Signer for StubSigner with fn sign(
   self : StubSigner,
   payload : Bytes,
@@ -28,13 +34,14 @@ impl @moongard.Signer for StubSigner with fn sign(
 }
 
 ///|
-impl @moongard.Signer for StubSigner with fn verify(
+impl @moongard.Verifier for StubSigner with fn verify(
   self : StubSigner,
+  kid : String,
   payload : Bytes,
   mac : Bytes,
 ) -> Bool {
   ignore(self)
-  payload == mac
+  kid == "stub" && payload == mac
 }
 
 ///|

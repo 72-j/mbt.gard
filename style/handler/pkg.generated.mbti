@@ -21,7 +21,7 @@ pub fn audit_silent() -> (@moongard.AuditEvent) -> Unit
 
 pub fn dispatch_echo(prefix~ : String) -> (String, @json.Json) -> @json.Json
 
-pub fn mount(config~ : @moongard.GuardConfig, signer~ : &@moongard.Signer, revocations~ : &@moongard.RevocationStore, handler~ : &DoorHandler) -> @moongard.Guard[String, @json.Json, @json.Json]
+pub fn mount(config~ : @moongard.GuardConfig, verifier~ : &@moongard.Verifier, revocations~ : &@moongard.RevocationStore, handler~ : &DoorHandler) -> @moongard.Guard[String, @json.Json, @json.Json]
 
 // Errors
 

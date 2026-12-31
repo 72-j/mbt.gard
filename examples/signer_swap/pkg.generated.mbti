@@ -8,8 +8,6 @@ package "thy1016/moongard/examples/signer_swap"
 // Types and methods
 type CmacAesSigner
 
-type Ed25519Signer
-
 type HmacSha512Signer
 
 // Type aliases

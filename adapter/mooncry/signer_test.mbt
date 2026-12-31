@@ -1,32 +1,36 @@
-// signer_test.mbt — G3 罐:真加密面(RFC 4231 KAT 过 trait / issue-verify
-// 回环+篡改拒 / AES-GCM 回环+撕尾+篡改拒)。黑盒:@moongard/@mooncry 双前缀。
+// signer_test.mbt — G3 罐:真加密面(RFC 4231 KAT / issue-verify 回环+
+// 篡改拒 / AES-GCM 回环+负向 / Ed25519 与 KeyRing 轮换)。
 
 ///|
 let g3_key : Bytes = Bytes::make(32, b'\x2b')
 
 ///|
-test "G3 HMAC-SHA256 RFC 4231 KAT 过 Signer trait" {
-  let signer : &@moongard.Signer = @mooncry.HmacSha256Signer::new(
-    Bytes::make(20, b'\x0b'),
-  )
-  let mac = signer.sign(@utf8.encode("Hi There"))
-  assert_eq(
-    @lib.bytes_to_hex(mac),
-    "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7",
-  )
-  assert_true(signer.verify(@utf8.encode("Hi There"), mac))
-  assert_false(signer.verify(@utf8.encode("Hi There2"), mac))
-}
-
-///|
-test "G3 真签发回环:issue→verify,篡改即 BadMac" {
-  let config = @moongard.GuardConfig::make(
+fn g3_config() -> @moongard.GuardConfig {
+  @moongard.GuardConfig::make(
     issuer="iss1",
     audience="aud1",
     access_ttl_ms=60000L,
     refresh_ttl_ms=600000L,
   )
-  let signer : &@moongard.Signer = @mooncry.HmacSha256Signer::new(g3_key)
+}
+
+///|
+test "G3 HMAC-SHA256 RFC 4231 KAT 过 Signer/Verifier trait" {
+  let signer = @mooncry.HmacSha256Signer::new(Bytes::make(20, b'\x0b'))
+  let mac = signer.sign(@utf8.encode("Hi There"))
+  assert_eq(
+    @lib.bytes_to_hex(mac),
+    "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7",
+  )
+  assert_true(signer.verify("hmac-sha256", @utf8.encode("Hi There"), mac))
+  assert_false(signer.verify("hmac-sha256", @utf8.encode("Hi There2"), mac))
+  assert_false(signer.verify("other-kid", @utf8.encode("Hi There"), mac))
+}
+
+///|
+test "G3 真签发回环:issue→verify_for,篡改/错 kid 即 BadMac" {
+  let config = g3_config()
+  let signer = @mooncry.HmacSha256Signer::new(g3_key)
   let issued = @moongard.issue(
     config,
     signer,
@@ -35,10 +39,11 @@ test "G3 真签发回环:issue→verify,篡改即 BadMac" {
     @moongard.TokenType::Access,
     "jti-real-1",
   )
+  let verifier : &@moongard.Verifier = @mooncry.HmacSha256Signer::new(g3_key)
   match
     @moongard.verify_for(
       config,
-      signer,
+      verifier,
       1000000L,
       issued.token,
       @moongard.TokenType::Access,
@@ -46,53 +51,36 @@ test "G3 真签发回环:issue→verify,篡改即 BadMac" {
     Ok(c) => assert_eq(c.sub, "alice")
     Err(_) => abort("真签回环应绿")
   }
-  // 载荷翻一字(mac 必破;真哈希下必然)
-  // 首码元翻转:JSON "{" 的 b64 首字符必为 'e',翻 'f' 保解码必破 mac
   let n = issued.token.length()
-  let tampered = "f" + issued.token[1:n].to_owned()
+  let kid_head = if issued.token[3:4] == "a" { "b" } else { "a" }
+  let tampered = issued.token[0:3].to_owned() +
+    kid_head +
+    issued.token[4:n].to_owned()
   assert_true(
-    @moongard.verify(config, signer, 1000000L, tampered)
+    @moongard.verify(config, verifier, 1000000L, tampered)
+    is Err(@moongard.VerifyErr::BadMac),
+  )
+  let wrong_kid : &@moongard.Verifier = @mooncry.HmacSha256Signer::with_kid(
+    g3_key, "hmac-sha256-old",
+  )
+  assert_true(
+    @moongard.verify_for(
+      config,
+      wrong_kid,
+      1000000L,
+      issued.token,
+      @moongard.TokenType::Access,
+    )
     is Err(@moongard.VerifyErr::BadMac),
   )
 }
 
 ///|
-test "G3 AES-GCM 过 Cipher trait:回环/撕尾拒/篡改拒" {
-  let cipher : &@moongard.Cipher = @mooncry.AesGcmCipher::new(g3_key)
-  let nonce = Bytes::make(12, b'\x07')
-  let aad = @utf8.encode("door:admin")
-  let envelope = cipher.seal(@utf8.encode("open sesame"), nonce, aad)
-  match cipher.open(envelope, nonce, aad) {
-    Some(pt) =>
-      assert_eq(
-        @lib.bytes_to_hex(pt),
-        @lib.bytes_to_hex(@utf8.encode("open sesame")),
-      )
-    None => abort("GCM 回环应绿")
-  }
-  // 撕尾(tag 不足 16B)→ None
-  assert_true(
-    cipher.open(envelope[0:envelope.length() - 1].to_owned(), nonce, aad)
-    is None,
-  )
-  // 篡改 ct 首字节 → None(认证失败统一 None,无 oracle)
-  let broken = Bytes::makei(envelope.length(), fn(i) {
-    if i == 0 {
-      let flipped = envelope[i].to_int() ^ 1
-      flipped.to_byte()
-    } else {
-      envelope[i]
-    }
-  })
-  assert_true(cipher.open(broken, nonce, aad) is None)
-}
-
-///|
-test "G3 HMAC-SHA256 RFC 4231 其余向量过 Signer trait" {
+test "G3 HMAC-SHA256 RFC 4231 其余向量过 Signer/Verifier trait" {
   let hex_of = fn(key : Bytes, data : Bytes) -> String raise {
-    let signer : &@moongard.Signer = @mooncry.HmacSha256Signer::new(key)
+    let signer = @mooncry.HmacSha256Signer::new(key)
     let mac = signer.sign(data)
-    assert_true(signer.verify(data, mac))
+    assert_true(signer.verify("hmac-sha256", data, mac))
     @lib.bytes_to_hex(mac)
   }
   // Case 2
@@ -134,6 +122,37 @@ test "G3 HMAC-SHA256 RFC 4231 其余向量过 Signer trait" {
 }
 
 ///|
+test "G3 AES-GCM 过 Cipher trait:回环/撕尾拒/篡改拒" {
+  let cipher : &@moongard.Cipher = @mooncry.AesGcmCipher::new(g3_key)
+  let nonce = Bytes::make(12, b'\x07')
+  let aad = @utf8.encode("door:admin")
+  let envelope = cipher.seal(@utf8.encode("open sesame"), nonce, aad)
+  match cipher.open(envelope, nonce, aad) {
+    Some(pt) =>
+      assert_eq(
+        @lib.bytes_to_hex(pt),
+        @lib.bytes_to_hex(@utf8.encode("open sesame")),
+      )
+    None => abort("GCM 回环应绿")
+  }
+  // 撕尾(tag 不足 16B)→ None
+  assert_true(
+    cipher.open(envelope[0:envelope.length() - 1].to_owned(), nonce, aad)
+    is None,
+  )
+  // 篡改 ct 首字节 → None(认证失败统一 None,无 oracle)
+  let broken = Bytes::makei(envelope.length(), fn(i) {
+    if i == 0 {
+      let flipped = envelope[i].to_int() ^ 1
+      flipped.to_byte()
+    } else {
+      envelope[i]
+    }
+  })
+  assert_true(cipher.open(broken, nonce, aad) is None)
+}
+
+///|
 test "G3 AES-GCM 负向:错 key/错 nonce/错 AAD 均拒" {
   let cipher : &@moongard.Cipher = @mooncry.AesGcmCipher::new(g3_key)
   let nonce = Bytes::make(12, b'\x07')
@@ -151,4 +170,127 @@ test "G3 AES-GCM 负向:错 key/错 nonce/错 AAD 均拒" {
     Some(pt) => assert_eq(pt.length(), 0)
     None => abort("空明文往返应成功")
   }
+}
+
+///|
+test "G3 Ed25519 adapter:签名/纯验签/错钥与错 kid 拒" {
+  let config = g3_config()
+  let seed = Bytes::make(32, b'\x54')
+  let signer = @mooncry.Ed25519Signer::new(seed)
+  let verifier : &@moongard.Verifier = @mooncry.Ed25519Verifier::new(
+    signer.public_key(),
+  )
+  let issued = @moongard.issue(
+    config,
+    signer,
+    1000L,
+    "alice",
+    @moongard.TokenType::Access,
+    "jti-ed-1",
+  )
+  assert_true(
+    @moongard.verify_for(
+      config,
+      verifier,
+      1000L,
+      issued.token,
+      @moongard.TokenType::Access,
+    )
+    is Ok(_),
+  )
+  let wrong_kid : &@moongard.Verifier = @mooncry.Ed25519Verifier::with_kid(
+    signer.public_key(),
+    "ed25519-old",
+  )
+  assert_true(
+    @moongard.verify_for(
+      config,
+      wrong_kid,
+      1000L,
+      issued.token,
+      @moongard.TokenType::Access,
+    )
+    is Err(@moongard.VerifyErr::BadMac),
+  )
+  let other = @mooncry.Ed25519Signer::new(Bytes::make(32, b'\x55'))
+  let other_verifier : &@moongard.Verifier = @mooncry.Ed25519Verifier::new(
+    other.public_key(),
+  )
+  assert_true(
+    @moongard.verify_for(
+      config,
+      other_verifier,
+      1000L,
+      issued.token,
+      @moongard.TokenType::Access,
+    )
+    is Err(@moongard.VerifyErr::BadMac),
+  )
+}
+
+///|
+test "G3 KeyRingVerifier:新旧钥宽限与未知 kid 拒" {
+  let config = g3_config()
+  let old_signer = @mooncry.HmacSha256Signer::with_kid(g3_key, "k-old")
+  let new_signer = @mooncry.HmacSha256Signer::with_kid(g3_key, "k-new")
+  let keys : Array[(String, &@moongard.Verifier)] = [
+    ("k-old", @mooncry.HmacSha256Signer::with_kid(g3_key, "k-old")),
+    ("k-new", @mooncry.HmacSha256Signer::with_kid(g3_key, "k-new")),
+  ]
+  let ring = @moongard.KeyRingVerifier::new(keys)
+  let old_token = @moongard.issue(
+    config,
+    old_signer,
+    1000L,
+    "alice",
+    @moongard.TokenType::Access,
+    "jti-old",
+  )
+  let new_token = @moongard.issue(
+    config,
+    new_signer,
+    1000L,
+    "alice",
+    @moongard.TokenType::Access,
+    "jti-new",
+  )
+  assert_true(
+    @moongard.verify_for(
+      config,
+      ring,
+      1000L,
+      old_token.token,
+      @moongard.TokenType::Access,
+    )
+    is Ok(_),
+  )
+  assert_true(
+    @moongard.verify_for(
+      config,
+      ring,
+      1000L,
+      new_token.token,
+      @moongard.TokenType::Access,
+    )
+    is Ok(_),
+  )
+  let unknown = @mooncry.HmacSha256Signer::with_kid(g3_key, "k-unknown")
+  let unknown_token = @moongard.issue(
+    config,
+    unknown,
+    1000L,
+    "alice",
+    @moongard.TokenType::Access,
+    "jti-unknown",
+  )
+  assert_true(
+    @moongard.verify_for(
+      config,
+      ring,
+      1000L,
+      unknown_token.token,
+      @moongard.TokenType::Access,
+    )
+    is Err(@moongard.VerifyErr::BadMac),
+  )
 }

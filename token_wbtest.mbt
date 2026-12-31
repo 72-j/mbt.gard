@@ -21,14 +21,28 @@ fn toy_digest(salt : Int32, payload : Bytes) -> Bytes {
 }
 
 ///|
+impl Signer for ToySigner with fn key_id(self) -> String {
+  ignore(self)
+  "toy"
+}
+
+///|
 impl Signer for ToySigner with fn sign(self, payload) -> Bytes {
   toy_digest(self.salt, payload)
 }
 
 ///|
-impl Signer for ToySigner with fn verify(self, payload, mac) -> Bool {
-  toy_digest(self.salt, payload) == mac
+impl Verifier for ToySigner with fn verify(
+  self,
+  kid : String,
+  payload : Bytes,
+  mac : Bytes,
+) -> Bool {
+  kid == "toy" && toy_digest(self.salt, payload) == mac
 }
+
+///|
+extend ToySigner with Signer::{key_id, sign}
 
 ///|
 fn g0_config() -> GuardConfig {
@@ -41,13 +55,12 @@ fn g0_config() -> GuardConfig {
 }
 
 ///|
-fn g0_signer() -> &Signer {
-  let toy : ToySigner = { salt: 7, }
-  toy
+fn g0_signer() -> ToySigner {
+  { salt: 7, }
 }
 
 ///|
-test "G0 签发回环:线形两段,claims 逐字段对上" {
+test "G0 签发回环:线形 v1 四段,claims 逐字段对上" {
   let config = g0_config()
   let signer = g0_signer()
   let issued = issue(
@@ -117,28 +130,25 @@ test "G0 iat 未来:漂移界内收,界外 NotYetValid" {
 /// 载荷段首码元 'e'↔'f'(JSON "{" 的 b64 首码元必为 'e',翻转运参与
 /// 首字节,不触尾部对齐,保 decode 仍过、只破 mac)。
 fn flip_payload_head(token : String) -> String {
-  let n = token.length()
-  let mut dot = -1
-  let mut i = 0
-  while i < n {
-    if token[i].to_int() == 46 {
-      dot = i
-      i = n
-    } else {
-      i += 1
-    }
+  let parts = token.split(".").collect()
+  if parts.length() != 4 {
+    return token
   }
-  let head = token[0:1].to_owned()
+  let payload = parts[2].to_owned()
+  let head = payload[0:1].to_owned()
   let flipped = match head {
     "e" => "f"
     "f" => "e"
     _ => head
   }
-  let sb = StringBuilder()
-  sb.write(flipped)
-  sb.write(token[1:dot].to_owned())
-  sb.write(token[dot:n].to_owned())
-  sb.to_string()
+  let new_payload = flipped + payload[1:payload.length()].to_owned()
+  parts[0].to_owned() +
+  "." +
+  parts[1].to_owned() +
+  "." +
+  new_payload +
+  "." +
+  parts[3].to_owned()
 }
 
 ///|
@@ -405,7 +415,12 @@ test "G0 claims 整数解析:Int64 边界与溢出/下溢拒" {
 fn sign_claims_for_test(claims : Claims) -> String {
   let signer = g0_signer()
   let payload = claims_wire(claims)
-  b64url_encode(payload) + "." + b64url_encode(signer.sign(payload))
+  "v1." +
+  b64url_encode(@utf8.encode(signer.key_id())) +
+  "." +
+  b64url_encode(payload) +
+  "." +
+  b64url_encode(signer.sign(payload))
 }
 
 ///|
@@ -514,8 +529,8 @@ test "G0 线形边界:多点/垫符/空串/异钥全拒" {
     verify(config, signer, 1000000L, issued.token + "=") is Err(Malformed(_)),
   )
   assert_true(verify(config, signer, 1000000L, "") is Err(Malformed(_)))
-  // 空载荷+空 mac 解包成功但验签必败
-  assert_true(verify(config, signer, 1000000L, ".") is Err(BadMac))
+  // 段数不足一律 Malformed
+  assert_true(verify(config, signer, 1000000L, ".") is Err(Malformed(_)))
   let other : ToySigner = { salt: 8, }
   assert_true(verify(config, other, 1000000L, issued.token) is Err(BadMac))
 }
@@ -555,11 +570,12 @@ test "G0 随机性质:随机 claims 往返与首码元变异拒" {
       Ok(c) => assert_eq(c, issued.claims)
       Err(_) => abort("随机 claims 往返应成功")
     }
-    // 首码元翻转(JSON '{' 的 b64 首字符 'e'↔'f')必破 mac
+    // 翻转 kid 段首字符 → kid 不符必 BadMac
     let n = issued.token.length()
-    let head = issued.token[0:1].to_owned()
-    let flipped = if head == "e" { "f" } else { "e" }
-    let tampered = flipped + issued.token[1:n].to_owned()
+    let kid_head = if issued.token[3:4] == "a" { "b" } else { "a" }
+    let tampered = issued.token[0:3].to_owned() +
+      kid_head +
+      issued.token[4:n].to_owned()
     assert_true(verify(config, signer, now, tampered) is Err(BadMac))
     round += 1
   }

@@ -25,9 +25,7 @@ async fn main {
     access_ttl_ms=30000L,
     refresh_ttl_ms=600000L,
   )
-  let signer : &@moongard.Signer = @mooncry.HmacSha256Signer::new(
-    Bytes::make(32, b'\x44'),
-  )
+  let signer = @mooncry.HmacSha256Signer::new(Bytes::make(32, b'\x44'))
   let family = @memstore.MemRefreshStore::new()
   let store : &@moongard.RefreshStore = family
   let revocations = @memstore.MemRevocationStore::new()
@@ -100,7 +98,16 @@ async fn main {
   let mut live_access = access.token
   let mut live_jti = "jti-a1"
   let mut live_refresh = refresh.token
-  match @moongard.refresh(config, signer, store, now, refresh.token, "jti-r2") {
+  match
+    @moongard.refresh(
+      config,
+      signer,
+      signer,
+      store,
+      now,
+      refresh.token,
+      "jti-r2",
+    ) {
     Ok(r) => {
       let access2 = @moongard.issue(
         config,
@@ -130,7 +137,10 @@ async fn main {
   let _ = store.revoke_family("fam-1")
   let gate = door_check(now, live_jti, live_access)
   println("  now=\{now} → 门禁:\{gate}")
-  match @moongard.refresh(config, signer, store, now, live_refresh, "jti-r3") {
+  match
+    @moongard.refresh(
+      config, signer, signer, store, now, live_refresh, "jti-r3",
+    ) {
     Err(@moongard.RefreshErr::Revoked(_)) =>
       println("  refresh 也回不去 → 全族已撤,回握手重登录")
     Err(e) => println("  refresh 意外拒 → \{e.to_repr()}")

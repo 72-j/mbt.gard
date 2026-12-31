@@ -12,7 +12,7 @@ fn stock_config() -> @moongard.GuardConfig {
 }
 
 ///|
-fn stock_signer() -> &@moongard.Signer {
+fn stock_signer() -> @mooncry.HmacSha256Signer {
   @mooncry.HmacSha256Signer::new(Bytes::make(32, b'\x71'))
 }
 
@@ -54,7 +54,7 @@ async test "FlexDoor mount 全链:名单内放行,审计收集" {
   )
   let door = @handler.mount(
     config=stock_config(),
-    signer=stock_signer(),
+    verifier=stock_signer(),
     revocations=@memstore.MemRevocationStore::new(),
     handler~,
   )
@@ -75,7 +75,7 @@ async test "一键换装:紧急停门与复活,已挂门即时生效" {
   let handler = @handler.FlexDoor::demo(allow=["alice"], prefix="[flex] ")
   let door = @handler.mount(
     config=stock_config(),
-    signer=stock_signer(),
+    verifier=stock_signer(),
     revocations=@memstore.MemRevocationStore::new(),
     handler~,
   )
@@ -101,7 +101,7 @@ async test "审计换装:吞流换收集,行数开始进账" {
   )
   let door = @handler.mount(
     config=stock_config(),
-    signer=stock_signer(),
+    verifier=stock_signer(),
     revocations=@memstore.MemRevocationStore::new(),
     handler~,
   )
@@ -122,7 +122,7 @@ async test "stock dispatch 换装:回声换静态应答,已挂门即时生效" {
   )
   let door = @handler.mount(
     config=stock_config(),
-    signer=stock_signer(),
+    verifier=stock_signer(),
     revocations=@memstore.MemRevocationStore::new(),
     handler~,
   )
