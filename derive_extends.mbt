@@ -20,6 +20,12 @@ pub extend GuardConfig with Eq::{not_equal, equal}
 pub extend GuardConfig with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
+pub extend ConfigError with Eq::{not_equal, equal}
+
+///|
+pub extend ConfigError with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
 pub extend Issued with Eq::{not_equal, equal}
 
 ///|

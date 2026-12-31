@@ -2,18 +2,27 @@
 // 可编译代码为准(moon check --deny-warn 随全仓检查)。
 
 ///|
+fn demo_config() -> @moongard.GuardConfig {
+  match
+    @moongard.GuardConfig::make(
+      issuer="demo-iss",
+      audience="demo-app",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+    ) {
+    Ok(config) => config
+    Err(_) => abort("demo_config 应合法")
+  }
+}
+
+///|
 pub fn snippet_issue_verify(
   now : Int64,
   key : Bytes,
   jti_a : String,
   jti_r : String,
 ) -> Result[@moongard.Claims, String] {
-  let config = @moongard.GuardConfig::make(
-    issuer="demo-iss",
-    audience="demo-app",
-    access_ttl_ms=60000L,
-    refresh_ttl_ms=600000L,
-  )
+  let config = demo_config()
   let signer = @mooncry.HmacSha256Signer::new(key)
   let access = match
     @moongard.issue(
@@ -59,12 +68,7 @@ pub async fn snippet_session_flow(
   store : &@moongard.RefreshStore,
   revocations : &@moongard.RevocationStore,
 ) -> Result[Unit, @moongard.IssueErr] noraise {
-  let config = @moongard.GuardConfig::make(
-    issuer="demo-iss",
-    audience="demo-app",
-    access_ttl_ms=60000L,
-    refresh_ttl_ms=600000L,
-  )
+  let config = demo_config()
   let signer = @mooncry.HmacSha256Signer::new(key)
   let session = match
     @moongard.issue_session(
@@ -104,12 +108,7 @@ pub fn snippet_ed25519_verify(
   now : Int64,
   seed : Bytes,
 ) -> Result[@moongard.Claims, String] {
-  let config = @moongard.GuardConfig::make(
-    issuer="demo-iss",
-    audience="demo-app",
-    access_ttl_ms=60000L,
-    refresh_ttl_ms=600000L,
-  )
+  let config = demo_config()
   let signer = @mooncry.Ed25519Signer::new(seed)
   let verifier = @mooncry.Ed25519Verifier::new(signer.public_key())
   let issued = match

@@ -6,12 +6,16 @@ let g3_key : Bytes = Bytes::make(32, b'\x2b')
 
 ///|
 fn g3_config() -> @moongard.GuardConfig {
-  @moongard.GuardConfig::make(
-    issuer="iss1",
-    audience="aud1",
-    access_ttl_ms=60000L,
-    refresh_ttl_ms=600000L,
-  )
+  match
+    @moongard.GuardConfig::make(
+      issuer="iss1",
+      audience="aud1",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+    ) {
+    Ok(config) => config
+    Err(_) => abort("g3_config 应合法")
+  }
 }
 
 ///|

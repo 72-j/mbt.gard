@@ -61,12 +61,16 @@ impl @moongard.Verifier for CmacAesSigner with fn verify(
 
 ///|
 fn hd_config() -> @moongard.GuardConfig {
-  @moongard.GuardConfig::make(
-    issuer="demo-iss",
-    audience="demo-app",
-    access_ttl_ms=60000L,
-    refresh_ttl_ms=600000L,
-  )
+  match
+    @moongard.GuardConfig::make(
+      issuer="demo-iss",
+      audience="demo-app",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+    ) {
+    Ok(config) => config
+    Err(_) => abort("hd_config 应合法")
+  }
 }
 
 ///|

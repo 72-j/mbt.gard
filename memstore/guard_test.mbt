@@ -362,12 +362,7 @@ async test "G2 过期票:verify 拒的审计带 claims 的 sub/jti" {
 ///|
 async test "G2 drift 自定义:漂移窗随配置移动" {
   let signer = g1_signer()
-  let strict : @moongard.GuardConfig = @moongard.GuardConfig::make(
-    issuer="iss1",
-    audience="aud1",
-    access_ttl_ms=60000L,
-    refresh_ttl_ms=600000L,
-  )
+  let strict = g1_config()
   let issued = must_issue(
     strict,
     signer,
@@ -381,12 +376,16 @@ async test "G2 drift 自定义:漂移窗随配置移动" {
     @moongard.verify(strict, signer, 1065001L, issued.token) is Err(Expired(_)),
   )
   // 自定义 drift 60000:同一票 1119999 仍收,1120001 拒
-  let loose : @moongard.GuardConfig = {
-    issuer: "iss1",
-    audience: "aud1",
-    allowed_drift_ms: 60000L,
-    access_ttl_ms: 60000L,
-    refresh_ttl_ms: 600000L,
+  let loose = match
+    @moongard.GuardConfig::make(
+      issuer="iss1",
+      audience="aud1",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+      allowed_drift_ms=60000L,
+    ) {
+    Ok(config) => config
+    Err(_) => abort("loose 配置应合法")
   }
   assert_true(@moongard.verify(loose, signer, 1119999L, issued.token) is Ok(_))
   assert_true(
@@ -676,12 +675,16 @@ async test "G2 校验错误面:NotYetValid/WrongIssuer/WrongAudience 审计回�
   assert_eq(g2_log.events[0].detail, "not_yet_valid")
   assert_eq(g2_log.events[0].sub, "alice")
   assert_eq(g2_log.events[0].jti, "jti-err-nyv")
-  let wrong_iss : @moongard.GuardConfig = @moongard.GuardConfig::make(
-    issuer="other",
-    audience="aud1",
-    access_ttl_ms=60000L,
-    refresh_ttl_ms=600000L,
-  )
+  let wrong_iss = match
+    @moongard.GuardConfig::make(
+      issuer="other",
+      audience="aud1",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+    ) {
+    Ok(config) => config
+    Err(_) => abort("wrong_iss 配置应合法")
+  }
   let wiss_token = must_issue(
     wrong_iss,
     g1_signer(),
@@ -699,12 +702,16 @@ async test "G2 校验错误面:NotYetValid/WrongIssuer/WrongAudience 审计回�
   assert_eq(g2_log.events[0].detail, "wrong_issuer")
   assert_eq(g2_log.events[0].sub, "alice")
   assert_eq(g2_log.events[0].jti, "jti-err-wiss")
-  let wrong_aud : @moongard.GuardConfig = @moongard.GuardConfig::make(
-    issuer="iss1",
-    audience="other",
-    access_ttl_ms=60000L,
-    refresh_ttl_ms=600000L,
-  )
+  let wrong_aud = match
+    @moongard.GuardConfig::make(
+      issuer="iss1",
+      audience="other",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+    ) {
+    Ok(config) => config
+    Err(_) => abort("wrong_aud 配置应合法")
+  }
   let waud_token = must_issue(
     wrong_aud,
     g1_signer(),

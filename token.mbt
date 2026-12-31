@@ -106,12 +106,10 @@ fn issue_impl(
   jti : String,
   sid : String,
 ) -> Issued {
-  let ttl = normalize_ttl(
-    match typ {
-      TokenType::Access => config.access_ttl_ms
-      TokenType::Refresh => config.refresh_ttl_ms
-    },
-  )
+  let ttl = match typ {
+    TokenType::Access => config.access_ttl_ms
+    TokenType::Refresh => config.refresh_ttl_ms
+  }
   let claims : Claims = {
     sub,
     sid,
@@ -207,11 +205,7 @@ fn verify_signed(
   if claims.exp <= claims.iat {
     return Err(VerifyErr::Expired(claims))
   }
-  let drift = if config.allowed_drift_ms < 0L {
-    0L
-  } else {
-    config.allowed_drift_ms
-  }
+  let drift = config.allowed_drift_ms
   if now > claims.exp + drift {
     return Err(VerifyErr::Expired(claims))
   }
@@ -415,16 +409,6 @@ fn ji64_field(map : Map[String, Json], key : String) -> Int64? {
         None => None
       }
     _ => None
-  }
-}
-
-///|
-/// 内部 TTL 归一:负 TTL 按 0 处理,避免构造 exp < iat 的票据。
-fn normalize_ttl(ttl : Int64) -> Int64 {
-  if ttl < 0L {
-    0L
-  } else {
-    ttl
   }
 }
 

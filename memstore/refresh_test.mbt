@@ -49,12 +49,16 @@ pub extend ToySigner with @moongard.Verifier::{verify}
 
 ///|
 fn g1_config() -> @moongard.GuardConfig {
-  @moongard.GuardConfig::make(
-    issuer="iss1",
-    audience="aud1",
-    access_ttl_ms=60000L,
-    refresh_ttl_ms=600000L,
-  )
+  match
+    @moongard.GuardConfig::make(
+      issuer="iss1",
+      audience="aud1",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+    ) {
+    Ok(config) => config
+    Err(_) => abort("g1_config 应合法")
+  }
 }
 
 ///|

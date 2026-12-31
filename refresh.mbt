@@ -69,12 +69,7 @@ pub async fn refresh(
     return Err(RefreshErr::Issue(IssueErr::EmptyJti))
   }
   let outcome = match
-    store.rotate(
-      old.jti,
-      next_jti,
-      now,
-      now + normalize_ttl(config.refresh_ttl_ms),
-    ) {
+    store.rotate(old.jti, next_jti, now, now + config.refresh_ttl_ms) {
     Ok(outcome) => outcome
     Err(e) => return Err(RefreshErr::Store(e))
   }

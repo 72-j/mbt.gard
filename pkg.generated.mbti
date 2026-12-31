@@ -52,6 +52,18 @@ pub fn Claims::equal(Self, Self) -> Bool
 pub fn Claims::not_equal(Self, Self) -> Bool
 pub fn Claims::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
+pub(all) enum ConfigError {
+  EmptyIssuer
+  EmptyAudience
+  NonPositiveAccessTtl
+  NonPositiveRefreshTtl
+  NegativeAllowedDrift
+}
+pub fn ConfigError::equal(Self, Self) -> Bool
+pub fn ConfigError::not_equal(Self, Self) -> Bool
+pub fn ConfigError::to_repr(Self) -> @debug.Repr
+
 pub struct Guard[TSubj, TReq, TResp] {
   config : GuardConfig
   verifier : &Verifier
@@ -73,7 +85,7 @@ pub(all) struct GuardConfig {
   refresh_ttl_ms : Int64
 }
 pub fn GuardConfig::equal(Self, Self) -> Bool
-pub fn GuardConfig::make(issuer~ : String, audience~ : String, access_ttl_ms~ : Int64, refresh_ttl_ms~ : Int64) -> Self
+pub fn GuardConfig::make(issuer~ : String, audience~ : String, access_ttl_ms~ : Int64, refresh_ttl_ms~ : Int64, allowed_drift_ms? : Int64) -> Result[Self, ConfigError]
 pub fn GuardConfig::not_equal(Self, Self) -> Bool
 pub fn GuardConfig::to_repr(Self) -> @debug.Repr
 

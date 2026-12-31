@@ -51,12 +51,16 @@ fn stub_signer() -> StubSigner {
 
 ///|
 fn machine_config() -> @moongard.GuardConfig {
-  @moongard.GuardConfig::make(
-    issuer="quicktest.mg",
-    audience="family-ledger",
-    access_ttl_ms=60000L,
-    refresh_ttl_ms=600000L,
-  )
+  match
+    @moongard.GuardConfig::make(
+      issuer="quicktest.mg",
+      audience="family-ledger",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+    ) {
+    Ok(config) => config
+    Err(_) => abort("machine_config 应合法")
+  }
 }
 
 ///|

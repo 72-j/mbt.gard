@@ -100,13 +100,7 @@ pub async fn revoke_session(
 
 ///|
 fn access_family_deadline(config : GuardConfig, now : Int64) -> Int64 {
-  let ttl = normalize_ttl(config.access_ttl_ms)
-  let drift = if config.allowed_drift_ms < 0L {
-    0L
-  } else {
-    config.allowed_drift_ms
-  }
-  now + ttl + drift + drift
+  now + config.access_ttl_ms + config.allowed_drift_ms + config.allowed_drift_ms
 }
 
 ///|

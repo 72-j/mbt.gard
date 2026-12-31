@@ -42,12 +42,19 @@ pub impl @handler.DoorHandler for Reception with fn audit(
 
 ///|
 async fn main {
-  let config = @moongard.GuardConfig::make(
-    issuer="demo-iss",
-    audience="demo-aud",
-    access_ttl_ms=60000L,
-    refresh_ttl_ms=600000L,
-  )
+  let config = match
+    @moongard.GuardConfig::make(
+      issuer="demo-iss",
+      audience="demo-aud",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+    ) {
+    Ok(config) => config
+    Err(_) => {
+      println("配置非法")
+      return
+    }
+  }
   let signer = @mooncry.HmacSha256Signer::new(Bytes::make(32, b'\x33'))
   let door = @handler.mount(
     config~,

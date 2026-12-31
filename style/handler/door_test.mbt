@@ -36,12 +36,16 @@ pub impl @handler.DoorHandler for AdminDoor with fn audit(
 
 ///|
 fn hd_config() -> @moongard.GuardConfig {
-  @moongard.GuardConfig::make(
-    issuer="iss1",
-    audience="aud1",
-    access_ttl_ms=60000L,
-    refresh_ttl_ms=600000L,
-  )
+  match
+    @moongard.GuardConfig::make(
+      issuer="iss1",
+      audience="aud1",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+    ) {
+    Ok(config) => config
+    Err(_) => abort("hd_config 应合法")
+  }
 }
 
 ///|

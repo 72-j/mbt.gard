@@ -46,12 +46,16 @@ extend ToySigner with Signer::{key_id, sign}
 
 ///|
 fn g0_config() -> GuardConfig {
-  GuardConfig::make(
-    issuer="iss1",
-    audience="aud1",
-    access_ttl_ms=60000L,
-    refresh_ttl_ms=600000L,
-  )
+  match
+    GuardConfig::make(
+      issuer="iss1",
+      audience="aud1",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+    ) {
+    Ok(config) => config
+    Err(_) => abort("g0_config 应合法")
+  }
 }
 
 ///|
@@ -181,21 +185,29 @@ test "G0 iss/aud 错拒" {
     TokenType::Access,
     "jti-5",
   )
-  let wrong_iss = GuardConfig::make(
-    issuer="other",
-    audience="aud1",
-    access_ttl_ms=60000L,
-    refresh_ttl_ms=600000L,
-  )
+  let wrong_iss = match
+    GuardConfig::make(
+      issuer="other",
+      audience="aud1",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+    ) {
+    Ok(config) => config
+    Err(_) => abort("wrong_iss 配置应合法")
+  }
   assert_true(
     verify(wrong_iss, signer, 1000000L, issued.token) is Err(WrongIssuer(_)),
   )
-  let wrong_aud = GuardConfig::make(
-    issuer="iss1",
-    audience="other",
-    access_ttl_ms=60000L,
-    refresh_ttl_ms=600000L,
-  )
+  let wrong_aud = match
+    GuardConfig::make(
+      issuer="iss1",
+      audience="other",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+    ) {
+    Ok(config) => config
+    Err(_) => abort("wrong_aud 配置应合法")
+  }
   assert_true(
     verify(wrong_aud, signer, 1000000L, issued.token) is Err(WrongAudience(_)),
   )
@@ -458,50 +470,72 @@ test "G0 校验拒绝 exp <= iat 的畸形时间窗" {
 }
 
 ///|
-test "G0 负 TTL 归一:issue 不发 exp<iat,verify 按 Expired 拒" {
-  let config : GuardConfig = {
-    issuer: "iss1",
-    audience: "aud1",
-    allowed_drift_ms: 5000L,
-    access_ttl_ms: -60000L,
-    refresh_ttl_ms: -1L,
-  }
-  let signer = g0_signer()
-  let issued = must_issue(
-    config,
-    signer,
-    1000000L,
-    "alice",
-    TokenType::Access,
-    "jti-negttl",
+test "G0 GuardConfig::make 校验:空标识/非正 TTL/负 drift 拒绝" {
+  assert_true(
+    GuardConfig::make(
+      issuer="",
+      audience="aud1",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+    )
+    is Err(ConfigError::EmptyIssuer),
   )
-  assert_eq(issued.claims.exp, issued.claims.iat)
-  match verify(config, signer, 1000000L, issued.token) {
-    Err(Expired(_)) => ()
-    _ => abort("非正 TTL 票应报 Expired")
-  }
-}
-
-///|
-test "G0 负 allowed_drift 按 0 处理" {
-  let config : GuardConfig = {
-    issuer: "iss1",
-    audience: "aud1",
-    allowed_drift_ms: -60000L,
-    access_ttl_ms: 60000L,
-    refresh_ttl_ms: 600000L,
-  }
-  let signer = g0_signer()
-  let issued = must_issue(
-    config,
-    signer,
-    1000000L,
-    "alice",
-    TokenType::Access,
-    "jti-negdrift",
+  assert_true(
+    GuardConfig::make(
+      issuer="iss1",
+      audience="",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+    )
+    is Err(ConfigError::EmptyAudience),
   )
-  assert_true(verify(config, signer, 1060000L, issued.token) is Ok(_))
-  assert_true(verify(config, signer, 1060001L, issued.token) is Err(Expired(_)))
+  assert_true(
+    GuardConfig::make(
+      issuer="iss1",
+      audience="aud1",
+      access_ttl_ms=0L,
+      refresh_ttl_ms=600000L,
+    )
+    is Err(ConfigError::NonPositiveAccessTtl),
+  )
+  assert_true(
+    GuardConfig::make(
+      issuer="iss1",
+      audience="aud1",
+      access_ttl_ms=-1L,
+      refresh_ttl_ms=600000L,
+    )
+    is Err(ConfigError::NonPositiveAccessTtl),
+  )
+  assert_true(
+    GuardConfig::make(
+      issuer="iss1",
+      audience="aud1",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=0L,
+    )
+    is Err(ConfigError::NonPositiveRefreshTtl),
+  )
+  assert_true(
+    GuardConfig::make(
+      issuer="iss1",
+      audience="aud1",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+      allowed_drift_ms=-1L,
+    )
+    is Err(ConfigError::NegativeAllowedDrift),
+  )
+  assert_true(
+    GuardConfig::make(
+      issuer="iss1",
+      audience="aud1",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+      allowed_drift_ms=0L,
+    )
+    is Ok(_),
+  )
 }
 
 ///|
