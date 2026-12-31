@@ -2,6 +2,8 @@
 
 ///|
 /// 框架配置。allowed_drift 界内算有效(时钟漂移容忍);TTL 单位毫秒。
+/// 负 TTL 在签发/换发处按 0 处理;负 allowed_drift_ms 在校验处按 0 处理;
+/// exp <= iat 的票在校验处一律按 Expired 拒。
 #derive(Eq, Debug)
 pub(all) struct GuardConfig {
   issuer : String

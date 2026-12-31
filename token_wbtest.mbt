@@ -376,3 +376,113 @@ test "G0 线形长度上限:超长票在 base64 解码前拒" {
     is Err(Malformed(_)),
   )
 }
+
+///|
+test "G0 claims 整数解析:Int64 边界与溢出/下溢拒" {
+  let prefix = "{\"sub\":\"a\",\"iss\":\"i\",\"aud\":\"u\",\"iat\":-9223372036854775808,\"exp\":"
+  let suffix = ",\"typ\":\"access\",\"jti\":\"j\"}"
+  let min_i64 = -9223372036854775807L - 1L
+  match claims_of_wire(@utf8.encode("\{prefix}9223372036854775807\{suffix}")) {
+    Some(c) => {
+      assert_eq(c.iat, min_i64)
+      assert_eq(c.exp, 9223372036854775807L)
+    }
+    None => abort("Int64 边界值应可解析")
+  }
+  assert_true(
+    claims_of_wire(@utf8.encode("\{prefix}9223372036854775808\{suffix}"))
+    is None,
+  )
+  let under = "{\"sub\":\"a\",\"iss\":\"i\",\"aud\":\"u\",\"iat\":-9223372036854775809,\"exp\":2,\"typ\":\"access\",\"jti\":\"j\"}"
+  assert_true(claims_of_wire(@utf8.encode(under)) is None)
+  // 非整数语法直接拒(小数/指数/尾数)
+  assert_true(parse_json_i64("1060000.0") is None)
+  assert_true(parse_json_i64("1E6") is None)
+}
+
+///|
+/// 手工签发任意 claims(绕过 issue 的 TTL 归一)以供畸形时间窗测试。
+fn sign_claims_for_test(claims : Claims) -> String {
+  let signer = g0_signer()
+  let payload = claims_wire(claims)
+  b64url_encode(payload) + "." + b64url_encode(signer.sign(payload))
+}
+
+///|
+test "G0 校验拒绝 exp <= iat 的畸形时间窗" {
+  let config = g0_config()
+  let signer = g0_signer()
+  let equal : Claims = {
+    sub: "alice",
+    iss: "iss1",
+    aud: "aud1",
+    iat: 1000000L,
+    exp: 1000000L,
+    typ: TokenType::Access,
+    jti: "jti-eq",
+  }
+  match verify(config, signer, 1000000L, sign_claims_for_test(equal)) {
+    Err(Expired(c)) => assert_eq(c.jti, "jti-eq")
+    _ => abort("exp == iat 应报 Expired")
+  }
+  let reversed : Claims = {
+    sub: "alice",
+    iss: "iss1",
+    aud: "aud1",
+    iat: 1000000L,
+    exp: 999999L,
+    typ: TokenType::Access,
+    jti: "jti-rev",
+  }
+  match verify(config, signer, 999990L, sign_claims_for_test(reversed)) {
+    Err(Expired(c)) => assert_eq(c.jti, "jti-rev")
+    _ => abort("exp < iat 应报 Expired")
+  }
+}
+
+///|
+test "G0 负 TTL 归一:issue 不发 exp<iat,verify 按 Expired 拒" {
+  let config : GuardConfig = {
+    issuer: "iss1",
+    audience: "aud1",
+    allowed_drift_ms: 5000L,
+    access_ttl_ms: -60000L,
+    refresh_ttl_ms: -1L,
+  }
+  let signer = g0_signer()
+  let issued = issue(
+    config,
+    signer,
+    1000000L,
+    "alice",
+    TokenType::Access,
+    "jti-negttl",
+  )
+  assert_eq(issued.claims.exp, issued.claims.iat)
+  match verify(config, signer, 1000000L, issued.token) {
+    Err(Expired(_)) => ()
+    _ => abort("非正 TTL 票应报 Expired")
+  }
+}
+
+///|
+test "G0 负 allowed_drift 按 0 处理" {
+  let config : GuardConfig = {
+    issuer: "iss1",
+    audience: "aud1",
+    allowed_drift_ms: -60000L,
+    access_ttl_ms: 60000L,
+    refresh_ttl_ms: 600000L,
+  }
+  let signer = g0_signer()
+  let issued = issue(
+    config,
+    signer,
+    1000000L,
+    "alice",
+    TokenType::Access,
+    "jti-negdrift",
+  )
+  assert_true(verify(config, signer, 1060000L, issued.token) is Ok(_))
+  assert_true(verify(config, signer, 1060001L, issued.token) is Err(Expired(_)))
+}

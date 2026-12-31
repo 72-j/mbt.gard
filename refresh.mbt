@@ -41,7 +41,12 @@ pub fn refresh(
     Err(e) => return Err(RefreshErr::Verify(e))
   }
   let successor = match
-    store.rotate(old.jti, next_jti, now, now + config.refresh_ttl_ms) {
+    store.rotate(
+      old.jti,
+      next_jti,
+      now,
+      now + normalize_ttl(config.refresh_ttl_ms),
+    ) {
     Rotated(successor) => successor
     Replayed(family) => return Err(RefreshErr::Replayed(family))
     Revoked(_) => return Err(RefreshErr::Revoked(old))

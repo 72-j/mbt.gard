@@ -46,10 +46,12 @@ pub fn issue(
   typ : TokenType,
   jti : String,
 ) -> Issued {
-  let ttl = match typ {
-    TokenType::Access => config.access_ttl_ms
-    TokenType::Refresh => config.refresh_ttl_ms
-  }
+  let ttl = normalize_ttl(
+    match typ {
+      TokenType::Access => config.access_ttl_ms
+      TokenType::Refresh => config.refresh_ttl_ms
+    },
+  )
   let claims : Claims = {
     sub,
     iss: config.issuer,
@@ -122,10 +124,20 @@ fn verify_signed(
   if claims.aud != config.audience {
     return Err(VerifyErr::WrongAudience(claims))
   }
-  if now > claims.exp + config.allowed_drift_ms {
+  // 畸形时间窗(exp <= iat):无论 now 与 drift 如何一律按过期拒,
+  // 防负 TTL/零 TTL 票借漂移窗被接受。
+  if claims.exp <= claims.iat {
     return Err(VerifyErr::Expired(claims))
   }
-  if claims.iat > now + config.allowed_drift_ms {
+  let drift = if config.allowed_drift_ms < 0L {
+    0L
+  } else {
+    config.allowed_drift_ms
+  }
+  if now > claims.exp + drift {
+    return Err(VerifyErr::Expired(claims))
+  }
+  if claims.iat > now + drift {
     return Err(VerifyErr::NotYetValid(claims))
   }
   Ok(claims)
@@ -334,8 +346,19 @@ fn ji64_field(map : Map[String, Json], key : String) -> Int64? {
 }
 
 ///|
-/// JSON 数字字面量的严格 Int64 解析:只收可选负号 + 十进制数字串;
-/// 小数、指数、溢出与非数字一律 None(避免 Double 转 Int64 丢精度/误收)。
+/// 内部 TTL 归一:负 TTL 按 0 处理,避免构造 exp < iat 的票据。
+fn normalize_ttl(ttl : Int64) -> Int64 {
+  if ttl < 0L {
+    0L
+  } else {
+    ttl
+  }
+}
+
+///|
+/// JSON 数字字面量的严格 Int64 解析:优先走数字 repr 字面量,只收可选
+/// 负号 + 十进制数字串(拒绝小数/指数/尾数非零等非整数语法);
+/// 十进制值范围由 Int64 解析器校验,溢出/下溢返回 None。
 fn parse_json_i64(text : String) -> Int64? {
   let n = text.length()
   if n == 0 {
