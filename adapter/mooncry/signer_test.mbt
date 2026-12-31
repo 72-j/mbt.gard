@@ -175,6 +175,10 @@ test "G3 AES-GCM 负向:错 key/错 nonce/错 AAD 均拒" {
   assert_true(wrong_key.open(envelope, nonce, aad) is None)
   assert_true(cipher.open(envelope, Bytes::make(12, b'\x08'), aad) is None)
   assert_true(cipher.open(envelope, nonce, @utf8.encode("door:other")) is None)
+  // 短密文(不足 tag 16B)在拆包前直接拒
+  assert_true(cipher.open(b"", nonce, aad) is None)
+  assert_true(cipher.open(Bytes::make(15, b'\x00'), nonce, aad) is None)
+  assert_true(cipher.open(Bytes::make(16, b'\x00'), nonce, aad) is None)
   // 空明文往返
   let empty_env = cipher.seal(b"", nonce, aad)
   match cipher.open(empty_env, nonce, aad) {
@@ -249,6 +253,30 @@ test "G3 Ed25519 adapter:签名/纯验签/错钥与错 kid 拒" {
       @moongard.TokenType::Access,
     )
     is Err(@moongard.VerifyErr::BadMac),
+  )
+  // 自定义 kid 轮换形:签名/验签双方 kid 一致才过
+  let kid_signer = @mooncry.Ed25519Signer::with_kid(seed, "ed25519-kid")
+  let kid_verifier : &@moongard.Verifier = @mooncry.Ed25519Verifier::with_kid(
+    kid_signer.public_key(),
+    "ed25519-kid",
+  )
+  let kid_token = must_issue(
+    config,
+    kid_signer,
+    1000L,
+    "alice",
+    @moongard.TokenType::Access,
+    "jti-ed-kid",
+  )
+  assert_true(
+    @moongard.verify_for(
+      config,
+      kid_verifier,
+      1000L,
+      kid_token.token,
+      @moongard.TokenType::Access,
+    )
+    is Ok(_),
   )
 }
 
