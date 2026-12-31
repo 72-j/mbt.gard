@@ -364,3 +364,15 @@ test "G0 claims 反解:重复键拒" {
   )
   assert_true(claims_of_wire(dup) is None)
 }
+
+///|
+test "G0 线形长度上限:超长票在 base64 解码前拒" {
+  let config = g0_config()
+  let signer = g0_signer()
+  let long = String::make(MAX_WIRE_TOKEN_LEN + 1, 'a')
+  assert_true(verify(config, signer, 1000000L, long) is Err(Malformed(_)))
+  assert_true(
+    verify_for(config, signer, 1000000L, long, TokenType::Access)
+    is Err(Malformed(_)),
+  )
+}

@@ -1,6 +1,11 @@
 // token.mbt — token 核:签发/校验(定序 JSON 载荷 + base64url 两段 + mac)
 
 ///|
+/// 线形 token 最大长度(UTF-16 码元):在 base64 解码与 JSON 解析前拦住
+/// 超长输入,避免未认证字节放大内存/CPU。
+const MAX_WIRE_TOKEN_LEN : Int32 = 16384
+
+///|
 /// 签发产物:线形 token(payload.mac 两段)+ 定型 claims。
 #derive(Eq, Debug)
 pub(all) struct Issued {
@@ -77,6 +82,9 @@ pub fn verify(
 ///|
 /// 默认 bearer 信封解包:分段、base64url 解码。只解包,不认证。
 fn decode_signed_payload(token : String) -> Result[SignedPayload, VerifyErr] {
+  if token.length() > MAX_WIRE_TOKEN_LEN {
+    return Err(VerifyErr::Malformed("token 超出最大长度"))
+  }
   let (payload_seg, mac_seg) = match split_dot(token) {
     Some(pair) => pair
     None =>
