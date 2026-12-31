@@ -46,6 +46,9 @@
   显式返回；panic/abort 属进程级失败，不转为 `HookError`；
   `GuardErr` 增 `Resolve/Dispatch/Audit(HookError)` 与 `Store(StoreError)`；
   任一钩子或审计失败即拒绝并短路。
+- **元数据仓库地址统一**：`moon.mod` 的 `repository` 从 gitlink 改为
+  GitHub `https://github.com/72-j/mbt.gard`，与 `SECURITY.md` 的 GitHub
+  Security Advisories 报告入口及远端一致。
 - **async 扩展点与公开 API 统一 noraise**：`AuthProtocol::extract`、
   `RefreshStore`/`RevocationStore` 全部方法，以及 `issue_session`、`refresh`、
   `refresh_session`、`revoke_session`、`Guard::run` 标为 `noraise`；预期失败
