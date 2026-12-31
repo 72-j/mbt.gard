@@ -7,17 +7,17 @@ import {
 }
 
 // Values
-pub fn snippet_ed25519_verify(Int64, Bytes) -> Result[@moongard.Claims, @moongard.VerifyErr]
+pub fn snippet_ed25519_verify(Int64, Bytes) -> Result[@moongard.Claims, String]
 
 pub async fn snippet_guard_hooks(@moongard.GuardConfig, &@moongard.Verifier, &@moongard.RevocationStore, Int64, String) -> Result[String, @moongard.GuardErr]
 
 pub fn snippet_handler_mount(@moongard.GuardConfig, &@moongard.Verifier, &@moongard.RevocationStore, Array[String]) -> @moongard.Guard[String, @json.Json, @json.Json]
 
-pub fn snippet_issue_verify(Int64, Bytes, String, String) -> Result[@moongard.Claims, @moongard.VerifyErr]
+pub fn snippet_issue_verify(Int64, Bytes, String, String) -> Result[@moongard.Claims, String]
 
 pub fn snippet_key_ring(Bytes, Bytes) -> @moongard.KeyRingVerifier
 
-pub async fn snippet_session_flow(Int64, Bytes, &@moongard.RefreshStore, &@moongard.RevocationStore) -> Result[Unit, @moongard.StoreError]
+pub async fn snippet_session_flow(Int64, Bytes, &@moongard.RefreshStore, &@moongard.RevocationStore) -> Result[Unit, @moongard.IssueErr]
 
 // Errors
 

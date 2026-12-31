@@ -190,7 +190,7 @@ async fn login(
   family : String,
   jti : String,
 ) -> @moongard.Issued {
-  let issued = @moongard.issue(
+  let issued = must_issue(
     g1_config(),
     g1_signer(),
     1000000L,
@@ -368,7 +368,7 @@ async test "G1 伪造票:线形坏 → Verify 包裹上抛" {
 async test "G1 账本无记录:mac 过也拒 UnknownToken" {
   let store : &@moongard.RefreshStore = @memstore.MemRefreshStore::new()
   // 签发但故意不入账(模拟别处签发/账本丢)
-  let ghost = @moongard.issue(
+  let ghost = must_issue(
     g1_config(),
     g1_signer(),
     1000000L,
@@ -394,7 +394,7 @@ async test "G1 账本无记录:mac 过也拒 UnknownToken" {
 ///|
 async test "G1 显式吊销:revoked 位直拒" {
   let store : &@moongard.RefreshStore = @memstore.MemRefreshStore::new()
-  let issued = @moongard.issue(
+  let issued = must_issue(
     g1_config(),
     g1_signer(),
     1000000L,
@@ -524,7 +524,7 @@ async test "G1 rotate 拒绝分支契约:Missing/Revoked 返回观察记录且�
 ///|
 async test "G1 换发门拒 access 票:Verify(WrongType)" {
   let store : &@moongard.RefreshStore = @memstore.MemRefreshStore::new()
-  let access = @moongard.issue(
+  let access = must_issue(
     g1_config(),
     g1_signer(),
     1000000L,
@@ -552,7 +552,7 @@ async test "G1 换发门拒 access 票:Verify(WrongType)" {
 async test "G1 旋转单点:refresh 只走 store.rotate 一次" {
   let counting = CountingStore::new()
   let store : &@moongard.RefreshStore = counting
-  let issued = @moongard.issue(
+  let issued = must_issue(
     g1_config(),
     g1_signer(),
     1000000L,
@@ -587,4 +587,89 @@ async test "G1 旋转单点:refresh 只走 store.rotate 一次" {
   assert_eq(counting.gets, 0)
   assert_eq(counting.puts, 0)
   assert_eq(counting.revokes, 0)
+}
+
+///|
+/// 旋转时总返回空 family_id 后继的存储:检验换发侧家族号校验。
+struct EmptyFamilyStore {}
+
+///|
+pub impl @moongard.RefreshStore for EmptyFamilyStore with fn put(
+  _self,
+  _jti : String,
+  _record : @moongard.RefreshRecord,
+) -> Result[Unit, @moongard.StoreError] {
+  Ok(())
+}
+
+///|
+pub impl @moongard.RefreshStore for EmptyFamilyStore with fn get(
+  _self,
+  _jti : String,
+) -> Result[@moongard.RefreshRecord?, @moongard.StoreError] {
+  Ok(None)
+}
+
+///|
+pub impl @moongard.RefreshStore for EmptyFamilyStore with fn rotate(
+  _self,
+  _old_jti : String,
+  _next_jti : String,
+  issued_at : Int64,
+  expires_at : Int64,
+) -> Result[@moongard.RotateOutcome, @moongard.StoreError] {
+  Ok(
+    @moongard.RotateOutcome::Rotated({
+      family_id: "",
+      sub: "alice",
+      issued_at,
+      expires_at,
+      used: false,
+      revoked: false,
+    }),
+  )
+}
+
+///|
+pub impl @moongard.RefreshStore for EmptyFamilyStore with fn revoke_family(
+  _self,
+  _family_id : String,
+) -> Result[Unit, @moongard.StoreError] {
+  Ok(())
+}
+
+///|
+async test "G1 换发校验:空 next_jti 先拒,空 family_id 后继拒" {
+  let store : &@moongard.RefreshStore = @memstore.MemRefreshStore::new()
+  let first = login(store, "fam-val", "jti-val1")
+  match
+    @moongard.refresh(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      1000001L,
+      first.token,
+      "",
+    ) {
+    Err(@moongard.RefreshErr::Issue(@moongard.IssueErr::EmptyJti)) => ()
+    _ => abort("空 next_jti 应 Issue(EmptyJti)")
+  }
+  let old = must_get(store, "jti-val1")
+  assert_false(old.used)
+  assert_false(old.revoked)
+  let empty_store : &@moongard.RefreshStore = EmptyFamilyStore::{ }
+  match
+    @moongard.refresh(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      empty_store,
+      1000001L,
+      first.token,
+      "jti-val2",
+    ) {
+    Err(@moongard.RefreshErr::Issue(@moongard.IssueErr::EmptySid)) => ()
+    _ => abort("空 family_id 后继应 Issue(EmptySid)")
+  }
 }

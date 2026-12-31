@@ -18,7 +18,7 @@ fn stock_signer() -> @mooncry.HmacSha256Signer {
 
 ///|
 fn stock_token(sub : String, jti : String) -> String {
-  @moongard.issue(
+  must_issue(
     stock_config(),
     stock_signer(),
     1000000L,

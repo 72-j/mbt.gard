@@ -98,6 +98,8 @@ pub(all) enum RotateOutcome {
 #derive(Eq, Debug)
 pub(all) enum StoreError {
   Backend(String)
+  /// 键冲突(如 put 的 jti 已存在);调用方应换号重试而非覆盖。
+  Conflict(String)
 }
 
 ///|

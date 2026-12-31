@@ -76,14 +76,21 @@ fn roundtrip(
   signer : &@moongard.Signer,
   verifier : &@moongard.Verifier,
 ) -> Unit {
-  let issued = @moongard.issue(
-    hd_config(),
-    signer,
-    1000L,
-    "alice",
-    @moongard.TokenType::Access,
-    "jti-\{tag}",
-  )
+  let issued = match
+    @moongard.issue(
+      hd_config(),
+      signer,
+      1000L,
+      "alice",
+      @moongard.TokenType::Access,
+      "jti-\{tag}",
+    ) {
+    Ok(issued) => issued
+    Err(e) => {
+      println("  [\{tag}] 签发失败 → \{e.to_repr()}")
+      return
+    }
+  }
   match
     @moongard.verify_for(
       hd_config(),
@@ -119,14 +126,21 @@ async fn guard_scene(
       Ok("为 \{sub} 服务")
     },
   )
-  let issued = @moongard.issue(
-    hd_config(),
-    signer,
-    1000L,
-    "alice",
-    @moongard.TokenType::Access,
-    "jti-\{tag}",
-  )
+  let issued = match
+    @moongard.issue(
+      hd_config(),
+      signer,
+      1000L,
+      "alice",
+      @moongard.TokenType::Access,
+      "jti-\{tag}",
+    ) {
+    Ok(issued) => issued
+    Err(e) => {
+      println("  [\{tag}] 签发失败 → \{e.to_repr()}")
+      return
+    }
+  }
   match door.run(1000L, issued.token, "读空间 doc1") {
     Ok(resp) => println("  [\{tag}] 门放行 → \{resp}")
     Err(_) => println("  [\{tag}] 换挡应绿")
@@ -148,14 +162,21 @@ async fn main {
   println("  (ed25519 非对称形:验签方只持公钥 Ed25519Verifier)")
   println("")
   println("== 幕 2 交叉核验:算法不换算,全拒 ==")
-  let cross = @moongard.issue(
-    config,
-    sha512,
-    1000L,
-    "alice",
-    @moongard.TokenType::Access,
-    "jti-cross",
-  )
+  let cross = match
+    @moongard.issue(
+      config,
+      sha512,
+      1000L,
+      "alice",
+      @moongard.TokenType::Access,
+      "jti-cross",
+    ) {
+    Ok(issued) => issued
+    Err(e) => {
+      println("签发失败 → \{e.to_repr()}")
+      return
+    }
+  }
   let others : Array[(String, &@moongard.Verifier)] = [
     ("aes-cmac", CmacAesSigner::{ key: Bytes::make(32, b'\x52'), }),
     ("ed25519", @mooncry.Ed25519Verifier::new(ed.public_key())),

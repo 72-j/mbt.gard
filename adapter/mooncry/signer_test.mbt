@@ -31,7 +31,7 @@ test "G3 HMAC-SHA256 RFC 4231 KAT 过 Signer/Verifier trait" {
 test "G3 真签发回环:issue→verify_for,篡改/错 kid 即 BadMac" {
   let config = g3_config()
   let signer = @mooncry.HmacSha256Signer::new(g3_key)
-  let issued = @moongard.issue(
+  let issued = must_issue(
     config,
     signer,
     1000000L,
@@ -180,7 +180,7 @@ test "G3 Ed25519 adapter:签名/纯验签/错钥与错 kid 拒" {
   let verifier : &@moongard.Verifier = @mooncry.Ed25519Verifier::new(
     signer.public_key(),
   )
-  let issued = @moongard.issue(
+  let issued = must_issue(
     config,
     signer,
     1000L,
@@ -238,7 +238,7 @@ test "G3 KeyRingVerifier:新旧钥宽限与未知 kid 拒" {
     ("k-new", @mooncry.HmacSha256Signer::with_kid(g3_key, "k-new")),
   ]
   let ring = @moongard.KeyRingVerifier::new(keys)
-  let old_token = @moongard.issue(
+  let old_token = must_issue(
     config,
     old_signer,
     1000L,
@@ -246,7 +246,7 @@ test "G3 KeyRingVerifier:新旧钥宽限与未知 kid 拒" {
     @moongard.TokenType::Access,
     "jti-old",
   )
-  let new_token = @moongard.issue(
+  let new_token = must_issue(
     config,
     new_signer,
     1000L,
@@ -275,7 +275,7 @@ test "G3 KeyRingVerifier:新旧钥宽限与未知 kid 拒" {
     is Ok(_),
   )
   let unknown = @mooncry.HmacSha256Signer::with_kid(g3_key, "k-unknown")
-  let unknown_token = @moongard.issue(
+  let unknown_token = must_issue(
     config,
     unknown,
     1000L,
@@ -293,4 +293,20 @@ test "G3 KeyRingVerifier:新旧钥宽限与未知 kid 拒" {
     )
     is Err(@moongard.VerifyErr::BadMac),
   )
+}
+
+///|
+/// 测试助手:成功路径签发。
+fn must_issue(
+  config : @moongard.GuardConfig,
+  signer : &@moongard.Signer,
+  now : Int64,
+  sub : String,
+  typ : @moongard.TokenType,
+  jti : String,
+) -> @moongard.Issued {
+  match @moongard.issue(config, signer, now, sub, typ, jti) {
+    Ok(issued) => issued
+    Err(e) => abort("must_issue 失败: \{e.to_repr()}")
+  }
 }

@@ -38,8 +38,19 @@ pub(all) enum VerifyErr {
 }
 
 ///|
+/// 签发错误:空 sub/jti/sid 校验失败,或 session 流转中的存储错误。
+#derive(Eq, Debug)
+pub(all) enum IssueErr {
+  EmptySub
+  EmptyJti
+  EmptySid
+  Store(StoreError)
+}
+
+///|
 /// 签发:claims 定型 → 定序载荷 JSON → mac → v1.<kid>.<payload>.<mac>。
-/// 纯函数:时间(now)与熵(jti)全由参数注入,核心零时钟零随机(D-G2)。
+/// 纯函数:时间(now)与熵(jti)全由参数注入,核心零时钟零随机(D-G2);
+/// 空 sub/jti 校验失败返回 IssueErr(sid 为空 = 非会话票)。
 pub fn issue(
   config : GuardConfig,
   signer : &Signer,
@@ -47,14 +58,42 @@ pub fn issue(
   sub : String,
   typ : TokenType,
   jti : String,
-) -> Issued {
-  issue_with_sid(config, signer, now, sub, typ, jti, "")
+) -> Result[Issued, IssueErr] {
+  if sub.is_empty() {
+    return Err(IssueErr::EmptySub)
+  }
+  if jti.is_empty() {
+    return Err(IssueErr::EmptyJti)
+  }
+  Ok(issue_impl(config, signer, now, sub, typ, jti, ""))
 }
 
 ///|
 /// 带会话族号签发:claims.sid = sid(登录会话请用 `issue_session` 或本函数;
-/// 空 sid 表示非会话绑定票,不参与按族吊销)。
+/// sub/jti/sid 任一为空校验失败)。
 pub fn issue_with_sid(
+  config : GuardConfig,
+  signer : &Signer,
+  now : Int64,
+  sub : String,
+  typ : TokenType,
+  jti : String,
+  sid : String,
+) -> Result[Issued, IssueErr] {
+  if sub.is_empty() {
+    return Err(IssueErr::EmptySub)
+  }
+  if jti.is_empty() {
+    return Err(IssueErr::EmptyJti)
+  }
+  if sid.is_empty() {
+    return Err(IssueErr::EmptySid)
+  }
+  Ok(issue_impl(config, signer, now, sub, typ, jti, sid))
+}
+
+///|
+fn issue_impl(
   config : GuardConfig,
   signer : &Signer,
   now : Int64,

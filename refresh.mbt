@@ -14,6 +14,8 @@ pub(all) enum RefreshErr {
   Revoked(Claims)
   NextCollision
   Store(StoreError)
+  Issue(IssueErr)
+  RevokeFailed(Array[StoreError])
 }
 
 ///|
@@ -52,6 +54,12 @@ pub async fn refresh(
     Ok(c) => c
     Err(e) => return Err(RefreshErr::Verify(e))
   }
+  if old.sub.is_empty() {
+    return Err(RefreshErr::Issue(IssueErr::EmptySub))
+  }
+  if next_jti.is_empty() {
+    return Err(RefreshErr::Issue(IssueErr::EmptyJti))
+  }
   let outcome = match
     store.rotate(
       old.jti,
@@ -69,14 +77,21 @@ pub async fn refresh(
     Missing => return Err(RefreshErr::UnknownToken)
     NextCollision => return Err(RefreshErr::NextCollision)
   }
-  let issued = issue_with_sid(
-    config,
-    signer,
-    now,
-    successor.sub,
-    TokenType::Refresh,
-    next_jti,
-    successor.family_id,
-  )
+  if successor.family_id.is_empty() {
+    return Err(RefreshErr::Issue(IssueErr::EmptySid))
+  }
+  let issued = match
+    issue_with_sid(
+      config,
+      signer,
+      now,
+      successor.sub,
+      TokenType::Refresh,
+      next_jti,
+      successor.family_id,
+    ) {
+    Ok(issued) => issued
+    Err(e) => return Err(RefreshErr::Issue(e))
+  }
   Ok({ refresh: issued, family_id: successor.family_id, sub: successor.sub, })
 }

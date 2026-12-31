@@ -10,11 +10,11 @@
 /// 初级回调面:认证门三回调。主体即 sub(String);req/resp 走 Json。
 pub(open) trait DoorHandler {
   /// 这人认不认(resolve 段;false = 陌生人拒)
-  async fn admit(self : Self, sub : String) -> Bool
+  async fn admit(self : Self, sub : String) -> Bool noraise
   /// 认证过了,活儿怎么干(dispatch 段)
-  async fn dispatch(self : Self, sub : String, req : Json) -> Json
+  async fn dispatch(self : Self, sub : String, req : Json) -> Json noraise
   /// 流水账怎么记(audit 段;不可失败,不想记就写空体)
-  async fn audit(self : Self, e : @moongard.AuditEvent) -> Unit
+  async fn audit(self : Self, e : @moongard.AuditEvent) -> Unit noraise
 }
 
 ///|
@@ -29,7 +29,9 @@ pub fn mount(
     config~,
     verifier~,
     revocations~,
-    resolve=async fn(sub : String) -> Result[String?, @moongard.HookError] {
+    resolve=async fn(
+      sub : String,
+    ) -> Result[String?, @moongard.HookError] noraise {
       match handler.admit(sub) {
         true => Ok(Some(sub))
         false => Ok(None)
@@ -38,12 +40,12 @@ pub fn mount(
     dispatch=async fn(
       sub : String,
       req : Json,
-    ) -> Result[Json, @moongard.HookError] {
+    ) -> Result[Json, @moongard.HookError] noraise {
       Ok(handler.dispatch(sub, req))
     },
     audit=async fn(
       e : @moongard.AuditEvent,
-    ) -> Result[Unit, @moongard.HookError] {
+    ) -> Result[Unit, @moongard.HookError] noraise {
       handler.audit(e)
       Ok(())
     },

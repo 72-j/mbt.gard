@@ -63,7 +63,7 @@ fn g0_signer() -> ToySigner {
 test "G0 签发回环:线形 v1 四段,claims 逐字段对上" {
   let config = g0_config()
   let signer = g0_signer()
-  let issued = issue(
+  let issued = must_issue(
     config,
     signer,
     1000000L,
@@ -89,7 +89,7 @@ test "G0 签发回环:线形 v1 四段,claims 逐字段对上" {
 test "G0 过期与漂移界:exp+drift 收,再一毫秒拒且带 claims" {
   let config = g0_config()
   let signer = g0_signer()
-  let issued = issue(
+  let issued = must_issue(
     config,
     signer,
     1000000L,
@@ -110,7 +110,7 @@ test "G0 过期与漂移界:exp+drift 收,再一毫秒拒且带 claims" {
 test "G0 iat 未来:漂移界内收,界外 NotYetValid" {
   let config = g0_config()
   let signer = g0_signer()
-  let issued = issue(
+  let issued = must_issue(
     config,
     signer,
     1000000L,
@@ -155,7 +155,7 @@ fn flip_payload_head(token : String) -> String {
 test "G0 篡改拒:载荷首字符翻转 mac 即破" {
   let config = g0_config()
   let signer = g0_signer()
-  let issued = issue(
+  let issued = must_issue(
     config,
     signer,
     1000000L,
@@ -173,7 +173,7 @@ test "G0 篡改拒:载荷首字符翻转 mac 即破" {
 ///|
 test "G0 iss/aud 错拒" {
   let signer = g0_signer()
-  let issued = issue(
+  let issued = must_issue(
     g0_config(),
     signer,
     1000000L,
@@ -205,7 +205,7 @@ test "G0 iss/aud 错拒" {
 test "G0 typ 错拒:access 门不收 refresh,refresh 门收" {
   let config = g0_config()
   let signer = g0_signer()
-  let issued = issue(
+  let issued = must_issue(
     config,
     signer,
     1000000L,
@@ -248,7 +248,7 @@ test "G0 b64url 边界:空串往返/垫符拒/尾残拒" {
 test "G0 claims 反解:多余字段无视/缺字段拒/typ 未知拒" {
   let config = g0_config()
   let signer = g0_signer()
-  let issued = issue(
+  let issued = must_issue(
     config,
     signer,
     1000000L,
@@ -287,7 +287,7 @@ test "G0 claims 转义:引号/反斜杠/控制字符往返" {
   let signer = g0_signer()
   let sub = "a\"b\\c\nd\te\u{0001}f"
   let jti = "jti-\"\\\u{001F}"
-  let issued = issue(config, signer, 1000000L, sub, TokenType::Access, jti)
+  let issued = must_issue(config, signer, 1000000L, sub, TokenType::Access, jti)
   match verify(config, signer, 1000000L, issued.token) {
     Ok(c) => {
       assert_eq(c.sub, sub)
@@ -302,7 +302,7 @@ test "G0 claims 转义:非 BMP 成对码元往返" {
   let config = g0_config()
   let signer = g0_signer()
   let sub = "alice😀bob"
-  let issued = issue(
+  let issued = must_issue(
     config,
     signer,
     1000000L,
@@ -330,7 +330,7 @@ test "G0 claims 转义:孤立代理项替损为 U+FFFD" {
     Int32::unsafe_to_char(0xE000),
     Int32::unsafe_to_char(0xFFFD),
   ])
-  let issued = issue(
+  let issued = must_issue(
     config,
     signer,
     1000000L,
@@ -467,7 +467,7 @@ test "G0 负 TTL 归一:issue 不发 exp<iat,verify 按 Expired 拒" {
     refresh_ttl_ms: -1L,
   }
   let signer = g0_signer()
-  let issued = issue(
+  let issued = must_issue(
     config,
     signer,
     1000000L,
@@ -492,7 +492,7 @@ test "G0 负 allowed_drift 按 0 处理" {
     refresh_ttl_ms: 600000L,
   }
   let signer = g0_signer()
-  let issued = issue(
+  let issued = must_issue(
     config,
     signer,
     1000000L,
@@ -516,7 +516,7 @@ test "G0 b64url 往返:0..64 字节各长度" {
 test "G0 线形边界:多点/垫符/空串/异钥全拒" {
   let config = g0_config()
   let signer = g0_signer()
-  let issued = issue(
+  let issued = must_issue(
     config,
     signer,
     1000000L,
@@ -543,7 +543,7 @@ fn random_text(seed : Int32, max_len : Int32) -> (String, Int32) {
   let alphabet = "abZ0\"\\\n\t -_"
   let n = alphabet.length()
   let mut s = seed
-  let len = s % (max_len + 1)
+  let len = s % max_len + 1
   let sb = StringBuilder()
   let mut i = 0
   while i < len {
@@ -567,7 +567,7 @@ test "G0 随机性质:随机 claims 往返与首码元变异拒" {
     seed = s2
     let typ = if seed % 2 == 0 { TokenType::Access } else { TokenType::Refresh }
     let now = 1000000L + seed.to_int64() % 1000L
-    let issued = issue(config, signer, now, sub, typ, jti)
+    let issued = must_issue(config, signer, now, sub, typ, jti)
     match verify(config, signer, now, issued.token) {
       Ok(c) => assert_eq(c, issued.claims)
       Err(_) => abort("随机 claims 往返应成功")
@@ -587,7 +587,7 @@ test "G0 随机性质:随机 claims 往返与首码元变异拒" {
 test "G0 版本/kid 边界:未知版本与空 kid 拒" {
   let config = g0_config()
   let signer = g0_signer()
-  let issued = issue(
+  let issued = must_issue(
     config,
     signer,
     1000000L,
@@ -605,4 +605,83 @@ test "G0 版本/kid 边界:未知版本与空 kid 拒" {
   assert_true(verify(config, signer, 1000000L, bad_ver) is Err(Malformed(_)))
   let empty_kid = "v1.." + parts[2].to_owned() + "." + parts[3].to_owned()
   assert_true(verify(config, signer, 1000000L, empty_kid) is Err(Malformed(_)))
+}
+
+///|
+/// 测试助手:成功路径签发(校验失败即测试失败)。
+fn must_issue(
+  config : GuardConfig,
+  signer : &Signer,
+  now : Int64,
+  sub : String,
+  typ : TokenType,
+  jti : String,
+) -> Issued {
+  match issue(config, signer, now, sub, typ, jti) {
+    Ok(issued) => issued
+    Err(e) => abort("must_issue 失败: \{e.to_repr()}")
+  }
+}
+
+///|
+test "G0 签发入参校验:空 sub/jti/sid 返回 IssueErr" {
+  let config = g0_config()
+  let signer = g0_signer()
+  assert_true(
+    issue(config, signer, 1000000L, "", TokenType::Access, "jti-v")
+    is Err(IssueErr::EmptySub),
+  )
+  assert_true(
+    issue(config, signer, 1000000L, "alice", TokenType::Access, "")
+    is Err(IssueErr::EmptyJti),
+  )
+  assert_true(
+    issue_with_sid(
+      config,
+      signer,
+      1000000L,
+      "",
+      TokenType::Access,
+      "jti-v",
+      "sid-v",
+    )
+    is Err(IssueErr::EmptySub),
+  )
+  assert_true(
+    issue_with_sid(
+      config,
+      signer,
+      1000000L,
+      "alice",
+      TokenType::Access,
+      "",
+      "sid-v",
+    )
+    is Err(IssueErr::EmptyJti),
+  )
+  assert_true(
+    issue_with_sid(
+      config,
+      signer,
+      1000000L,
+      "alice",
+      TokenType::Access,
+      "jti-v",
+      "",
+    )
+    is Err(IssueErr::EmptySid),
+  )
+  match
+    issue_with_sid(
+      config,
+      signer,
+      1000000L,
+      "alice",
+      TokenType::Access,
+      "jti-v",
+      "sid-v",
+    ) {
+    Ok(issued) => assert_eq(issued.claims.sid, "sid-v")
+    Err(_) => abort("合法参数应签发成功")
+  }
 }

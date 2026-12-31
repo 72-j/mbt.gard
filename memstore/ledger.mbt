@@ -18,6 +18,11 @@ pub impl @moongard.RefreshStore for MemRefreshStore with fn put(
   jti : String,
   record : @moongard.RefreshRecord,
 ) -> Result[Unit, @moongard.StoreError] {
+  if self.table.get(jti) is Some(_) {
+    return Err(
+      @moongard.StoreError::Conflict("refresh jti already exists: \{jti}"),
+    )
+  }
   self.table[jti] = record
   Ok(())
 }

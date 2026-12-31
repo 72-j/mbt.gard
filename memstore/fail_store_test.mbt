@@ -84,7 +84,7 @@ pub impl @moongard.RevocationStore for FailingRevocationStore with fn revoke_fam
 ///|
 async test "fault: refresh 存储 rotate 故障 → RefreshErr::Store" {
   let store : &@moongard.RefreshStore = FailingRefreshStore::{ }
-  let token = @moongard.issue(
+  let token = must_issue(
     g1_config(),
     g1_signer(),
     1000000L,
@@ -137,8 +137,8 @@ async test "fault: issue_session 存储失败返回 StoreError,不放行" {
       "jti-fail-4",
       "jti-fail-5",
     ) {
-    Err(@moongard.StoreError::Backend(_)) => ()
-    _ => abort("issue_session 存储故障应返回 StoreError")
+    Err(@moongard.IssueErr::Store(@moongard.StoreError::Backend(_))) => ()
+    _ => abort("issue_session 存储故障应返回 IssueErr::Store")
   }
 }
 
@@ -152,7 +152,12 @@ async test "fault: revoke_session 吊销表故障显式上抛" {
     @moongard.revoke_session(
       store, failing, "fam-fail-2", "jti-fail-6", 1700000L,
     ) {
-    Err(@moongard.StoreError::Backend(_)) => ()
+    Err(errs) => {
+      // refresh 撤族成功;吊销存储的按族与单票两次失败都聚合返回
+      assert_eq(errs.length(), 2)
+      assert_true(errs[0] is @moongard.StoreError::Backend(_))
+      assert_true(errs[1] is @moongard.StoreError::Backend(_))
+    }
     _ => abort("revoke_session 存储故障应显式 Err")
   }
   // 前序 refresh 撤族已生效(部分失败语义):旧票换发必 Revoked
@@ -168,5 +173,138 @@ async test "fault: revoke_session 吊销表故障显式上抛" {
     ) {
     Err(@moongard.RefreshErr::Revoked(_)) => ()
     _ => abort("前序撤族应已生效")
+  }
+}
+
+///|
+/// 可选择性失败的吊销存储:验证 revoke_session 部分失败仍继续其余操作。
+struct PartialRevocationStore {
+  mut family_calls : Int32
+  mut single_calls : Int32
+  fail_family : Bool
+  fail_single : Bool
+  family_tomb : Map[String, Int64]
+  single_tomb : Map[String, Int64]
+}
+
+///|
+fn PartialRevocationStore::new(
+  fail_family : Bool,
+  fail_single : Bool,
+) -> PartialRevocationStore {
+  {
+    family_calls: 0,
+    single_calls: 0,
+    fail_family,
+    fail_single,
+    family_tomb: Map([]),
+    single_tomb: Map([]),
+  }
+}
+
+///|
+pub impl @moongard.RevocationStore for PartialRevocationStore with fn revoked(
+  self,
+  jti : String,
+  now : Int64,
+) -> Result[Bool, @moongard.StoreError] {
+  Ok(
+    match self.single_tomb.get(jti) {
+      Some(exp) => now <= exp
+      None => false
+    },
+  )
+}
+
+///|
+pub impl @moongard.RevocationStore for PartialRevocationStore with fn revoke(
+  self,
+  jti : String,
+  expires_at : Int64,
+) -> Result[Unit, @moongard.StoreError] {
+  self.single_calls += 1
+  if self.fail_single {
+    return Err(@moongard.StoreError::Backend("single revoke down"))
+  }
+  self.single_tomb[jti] = expires_at
+  Ok(())
+}
+
+///|
+pub impl @moongard.RevocationStore for PartialRevocationStore with fn family_revoked(
+  self,
+  family_id : String,
+  now : Int64,
+) -> Result[Bool, @moongard.StoreError] {
+  Ok(
+    match self.family_tomb.get(family_id) {
+      Some(exp) => now <= exp
+      None => false
+    },
+  )
+}
+
+///|
+pub impl @moongard.RevocationStore for PartialRevocationStore with fn revoke_family(
+  self,
+  family_id : String,
+  expires_at : Int64,
+) -> Result[Unit, @moongard.StoreError] {
+  self.family_calls += 1
+  if self.fail_family {
+    return Err(@moongard.StoreError::Backend("family revoke down"))
+  }
+  self.family_tomb[family_id] = expires_at
+  Ok(())
+}
+
+///|
+async test "fault: revoke_session 部分失败仍执行其余吊销并聚合" {
+  let mem = @memstore.MemRefreshStore::new()
+  let store : &@moongard.RefreshStore = mem
+  let issued = login(store, "fam-part", "jti-part-r")
+  let partial = PartialRevocationStore::new(true, false)
+  let rev : &@moongard.RevocationStore = partial
+  match
+    @moongard.revoke_session(store, rev, "fam-part", "jti-part-a", 1700000L) {
+    Err(errs) => {
+      assert_eq(errs.length(), 1)
+      assert_true(errs[0] is @moongard.StoreError::Backend(_))
+    }
+    Ok(_) => abort("部分失败应返回 Err")
+  }
+  match rev.revoked("jti-part-a", 1000000L) {
+    Ok(true) => ()
+    _ => abort("access jti 墓碑应在族失败后仍已落")
+  }
+  assert_eq(partial.family_calls, 1)
+  assert_eq(partial.single_calls, 1)
+  match
+    @moongard.refresh(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      1000001L,
+      issued.token,
+      "jti-part-r2",
+    ) {
+    Err(@moongard.RefreshErr::Revoked(_)) => ()
+    _ => abort("refresh 撤族应已生效")
+  }
+}
+
+///|
+async test "fault: revoke_session 三项全失败聚合三错" {
+  let refresh : &@moongard.RefreshStore = FailingRefreshStore::{ }
+  let rev : &@moongard.RevocationStore = FailingRevocationStore::{ }
+  match @moongard.revoke_session(refresh, rev, "fam-all", "jti-all", 1700000L) {
+    Err(errs) => {
+      assert_eq(errs.length(), 3)
+      assert_true(errs[0] is @moongard.StoreError::Backend(_))
+      assert_true(errs[1] is @moongard.StoreError::Backend(_))
+      assert_true(errs[2] is @moongard.StoreError::Backend(_))
+    }
+    Ok(_) => abort("三项全失败应返回三错")
   }
 }

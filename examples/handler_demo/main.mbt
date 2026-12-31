@@ -58,28 +58,42 @@ async fn main {
   println("== 回调方言:实现三回调 + 一句 mount ==")
   println("")
   println("── 访客 alice:全链放行 ──")
-  let alice = @moongard.issue(
-    config,
-    signer,
-    1000L,
-    "alice",
-    @moongard.TokenType::Access,
-    "jti-x1",
-  )
+  let alice = match
+    @moongard.issue(
+      config,
+      signer,
+      1000L,
+      "alice",
+      @moongard.TokenType::Access,
+      "jti-x1",
+    ) {
+    Ok(issued) => issued
+    Err(e) => {
+      println("签发失败 → \{e.to_repr()}")
+      return
+    }
+  }
   match door.run(1000L, alice.token, Json::string("读空间 doc1")) {
     Ok(resp) => println("  门放行 → \{resp.stringify()}")
     Err(e) => println("  拒 → \{e.to_repr()}")
   }
   println("")
   println("── 访客 bob:陌生人,resolve 段拒 ──")
-  let bob = @moongard.issue(
-    config,
-    signer,
-    1000L,
-    "bob",
-    @moongard.TokenType::Access,
-    "jti-x2",
-  )
+  let bob = match
+    @moongard.issue(
+      config,
+      signer,
+      1000L,
+      "bob",
+      @moongard.TokenType::Access,
+      "jti-x2",
+    ) {
+    Ok(issued) => issued
+    Err(e) => {
+      println("签发失败 → \{e.to_repr()}")
+      return
+    }
+  }
   match door.run(1000L, bob.token, Json::string("删库")) {
     Ok(_) => println("  ?!删库竟成")
     Err(e) => println("  拒 → \{e.to_repr()}")

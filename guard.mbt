@@ -73,10 +73,10 @@ pub struct Guard[TSubj, TReq, TResp] {
   verifier : &Verifier
   revocations : &RevocationStore
   protocol : &AuthProtocol
-  resolve : async (String) -> Result[TSubj?, HookError]
-  dispatch : async (TSubj, TReq) -> Result[TResp, HookError]
+  resolve : async (String) -> Result[TSubj?, HookError] noraise
+  dispatch : async (TSubj, TReq) -> Result[TResp, HookError] noraise
   /// 审计沉没槽:None = 吞流(D-G11 合法沉没);Some 失败时 fail-closed。
-  audit : (async (AuditEvent) -> Result[Unit, HookError])?
+  audit : (async (AuditEvent) -> Result[Unit, HookError] noraise)?
 }
 
 ///|
@@ -86,9 +86,9 @@ pub fn[TSubj, TReq, TResp] Guard::new(
   config~ : GuardConfig,
   verifier~ : &Verifier,
   revocations~ : &RevocationStore,
-  resolve~ : async (String) -> Result[TSubj?, HookError],
-  dispatch~ : async (TSubj, TReq) -> Result[TResp, HookError],
-  audit? : async (AuditEvent) -> Result[Unit, HookError],
+  resolve~ : async (String) -> Result[TSubj?, HookError] noraise,
+  dispatch~ : async (TSubj, TReq) -> Result[TResp, HookError] noraise,
+  audit? : async (AuditEvent) -> Result[Unit, HookError] noraise,
   protocol? : &AuthProtocol,
 ) -> Guard[TSubj, TReq, TResp] {
   let protocol : &AuthProtocol = match protocol {
@@ -103,7 +103,7 @@ pub fn[TSubj, TReq, TResp] Guard::new(
 async fn[TSubj, TReq, TResp] Guard::audit_emit(
   self : Guard[TSubj, TReq, TResp],
   event : AuditEvent,
-) -> Result[Unit, HookError] {
+) -> Result[Unit, HookError] noraise {
   match self.audit {
     Some(emit) => emit(event)
     None => Ok(())
@@ -115,7 +115,7 @@ async fn[TSubj, TReq, TResp] Guard::audit_emit(
 async fn[TSubj, TReq, TResp] Guard::emit_checked(
   self : Guard[TSubj, TReq, TResp],
   event : AuditEvent,
-) -> Result[Unit, GuardErr] {
+) -> Result[Unit, GuardErr] noraise {
   match self.audit_emit(event) {
     Ok(_) => Ok(())
     Err(e) => Err(GuardErr::Audit(e))

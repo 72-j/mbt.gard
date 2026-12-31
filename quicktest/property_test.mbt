@@ -130,7 +130,7 @@ fn conserve_verify(system : System) -> Response {
 async fn run_command(command : Command, system : System) -> Response {
   match command {
     Seed => {
-      let issued = @moongard.issue(
+      let issued = must_issue(
         machine_config(),
         stub_signer(),
         MACHINE_NOW,
@@ -202,7 +202,7 @@ async fn run_command(command : Command, system : System) -> Response {
         None => Error(0)
       }
     Forge => {
-      let ghost = @moongard.issue(
+      let ghost = must_issue(
         machine_config(),
         stub_signer(),
         MACHINE_NOW,
@@ -331,4 +331,20 @@ async test "quick async 覆盖门:四命令全踩且 Continue 守恒" {
     case_idx += 1
   }
   assert_true(seen[0] && seen[1] && seen[2] && seen[3])
+}
+
+///|
+/// 测试助手:成功路径签发。
+fn must_issue(
+  config : @moongard.GuardConfig,
+  signer : &@moongard.Signer,
+  now : Int64,
+  sub : String,
+  typ : @moongard.TokenType,
+  jti : String,
+) -> @moongard.Issued {
+  match @moongard.issue(config, signer, now, sub, typ, jti) {
+    Ok(issued) => issued
+    Err(e) => abort("must_issue 失败: \{e.to_repr()}")
+  }
 }

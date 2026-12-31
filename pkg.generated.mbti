@@ -6,15 +6,17 @@ import {
 }
 
 // Values
-pub fn issue(GuardConfig, &Signer, Int64, String, TokenType, String) -> Issued
+pub fn issue(GuardConfig, &Signer, Int64, String, TokenType, String) -> Result[Issued, IssueErr]
 
-pub async fn issue_session(GuardConfig, &Signer, &RefreshStore, Int64, String, String, String, String) -> Result[SessionIssued, StoreError]
+pub async fn issue_session(GuardConfig, &Signer, &RefreshStore, Int64, String, String, String, String) -> Result[SessionIssued, IssueErr]
 
-pub fn issue_with_sid(GuardConfig, &Signer, Int64, String, TokenType, String, String) -> Issued
+pub fn issue_with_sid(GuardConfig, &Signer, Int64, String, TokenType, String, String) -> Result[Issued, IssueErr]
 
 pub async fn refresh(GuardConfig, &Signer, &Verifier, &RefreshStore, Int64, String, String, protocol? : &AuthProtocol) -> Result[Refreshed, RefreshErr]
 
-pub async fn revoke_session(&RefreshStore, &RevocationStore, String, String, Int64) -> Result[Unit, StoreError]
+pub async fn refresh_session(GuardConfig, &Signer, &Verifier, &RefreshStore, &RevocationStore, Int64, String, String, protocol? : &AuthProtocol) -> Result[Refreshed, RefreshErr]
+
+pub async fn revoke_session(&RefreshStore, &RevocationStore, String, String, Int64) -> Result[Unit, Array[StoreError]]
 
 pub fn verify(GuardConfig, &Verifier, Int64, String) -> Result[Claims, VerifyErr]
 
@@ -55,11 +57,11 @@ pub struct Guard[TSubj, TReq, TResp] {
   verifier : &Verifier
   revocations : &RevocationStore
   protocol : &AuthProtocol
-  resolve : async (String) -> Result[TSubj?, HookError]
-  dispatch : async (TSubj, TReq) -> Result[TResp, HookError]
-  audit : (async (AuditEvent) -> Result[Unit, HookError])?
+  resolve : async (String) -> Result[TSubj?, HookError] noraise
+  dispatch : async (TSubj, TReq) -> Result[TResp, HookError] noraise
+  audit : (async (AuditEvent) -> Result[Unit, HookError] noraise)?
 }
-pub fn[TSubj, TReq, TResp] Guard::new(config~ : GuardConfig, verifier~ : &Verifier, revocations~ : &RevocationStore, resolve~ : async (String) -> Result[TSubj?, HookError], dispatch~ : async (TSubj, TReq) -> Result[TResp, HookError], audit? : async (AuditEvent) -> Result[Unit, HookError], protocol? : &AuthProtocol) -> Self[TSubj, TReq, TResp]
+pub fn[TSubj, TReq, TResp] Guard::new(config~ : GuardConfig, verifier~ : &Verifier, revocations~ : &RevocationStore, resolve~ : async (String) -> Result[TSubj?, HookError] noraise, dispatch~ : async (TSubj, TReq) -> Result[TResp, HookError] noraise, audit? : async (AuditEvent) -> Result[Unit, HookError] noraise, protocol? : &AuthProtocol) -> Self[TSubj, TReq, TResp]
 pub async fn[TSubj, TReq, TResp] Guard::run(Self[TSubj, TReq, TResp], Int64, String, TReq) -> Result[TResp, GuardErr]
 
 #derive(Eq, @debug.Debug)
@@ -98,6 +100,17 @@ pub fn HookError::not_equal(Self, Self) -> Bool
 pub fn HookError::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
+pub(all) enum IssueErr {
+  EmptySub
+  EmptyJti
+  EmptySid
+  Store(StoreError)
+}
+pub fn IssueErr::equal(Self, Self) -> Bool
+pub fn IssueErr::not_equal(Self, Self) -> Bool
+pub fn IssueErr::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Issued {
   token : String
   claims : Claims
@@ -121,6 +134,8 @@ pub(all) enum RefreshErr {
   Revoked(Claims)
   NextCollision
   Store(StoreError)
+  Issue(IssueErr)
+  RevokeFailed(Array[StoreError])
 }
 pub fn RefreshErr::equal(Self, Self) -> Bool
 pub fn RefreshErr::not_equal(Self, Self) -> Bool
@@ -177,6 +192,7 @@ pub(all) struct SignedPayload {
 #derive(Eq, @debug.Debug)
 pub(all) enum StoreError {
   Backend(String)
+  Conflict(String)
 }
 pub fn StoreError::equal(Self, Self) -> Bool
 pub fn StoreError::not_equal(Self, Self) -> Bool

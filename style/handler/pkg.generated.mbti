@@ -31,10 +31,10 @@ pub struct FlexDoor {
   mut dispatch_fn : (String, @json.Json) -> @json.Json
   mut audit_fn : (@moongard.AuditEvent) -> Unit
 }
-pub async fn FlexDoor::admit(Self, String) -> Bool
-pub async fn FlexDoor::audit(Self, @moongard.AuditEvent) -> Unit
+pub async fn FlexDoor::admit(Self, String) -> Bool noraise
+pub async fn FlexDoor::audit(Self, @moongard.AuditEvent) -> Unit noraise
 pub fn FlexDoor::demo(allow~ : Array[String], prefix~ : String) -> Self
-pub async fn FlexDoor::dispatch(Self, String, @json.Json) -> @json.Json
+pub async fn FlexDoor::dispatch(Self, String, @json.Json) -> @json.Json noraise
 pub fn FlexDoor::new(admit_fn~ : (String) -> Bool, dispatch_fn~ : (String, @json.Json) -> @json.Json, audit_fn~ : (@moongard.AuditEvent) -> Unit) -> Self
 pub fn FlexDoor::swap_admit(Self, admit~ : (String) -> Bool) -> Unit
 pub fn FlexDoor::swap_audit(Self, audit~ : (@moongard.AuditEvent) -> Unit) -> Unit
@@ -45,7 +45,7 @@ pub impl DoorHandler for FlexDoor
 
 // Traits
 pub(open) trait DoorHandler {
-  async fn admit(Self, String) -> Bool
-  async fn dispatch(Self, String, @json.Json) -> @json.Json
-  async fn audit(Self, @moongard.AuditEvent) -> Unit
+  async fn admit(Self, String) -> Bool noraise
+  async fn dispatch(Self, String, @json.Json) -> @json.Json noraise
+  async fn audit(Self, @moongard.AuditEvent) -> Unit noraise
 }

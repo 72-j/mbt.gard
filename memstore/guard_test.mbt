@@ -60,7 +60,7 @@ fn g2_guard(
 
 ///|
 fn g2_login(jti : String) -> @moongard.Issued {
-  @moongard.issue(
+  must_issue(
     g1_config(),
     g1_signer(),
     1000000L,
@@ -126,7 +126,7 @@ async test "G2 吊销票:revocation 段拒,拒因落审计" {
 async test "G2 陌生人:resolve None → Unresolved,sub 随审计" {
   g2_log.events.clear()
   let door = g2_guard(@memstore.MemRevocationStore::new())
-  let token = @moongard.issue(
+  let token = must_issue(
     g1_config(),
     g1_signer(),
     1000000L,
@@ -322,7 +322,7 @@ async test "G2 协议换型:有效 refresh 票过 access 门仍 WrongType" {
     },
     protocol=PrefixProtocol::{ prefix: "v2|", },
   )
-  let refresh = @moongard.issue(
+  let refresh = must_issue(
     g1_config(),
     g1_signer(),
     1000000L,
@@ -368,7 +368,7 @@ async test "G2 drift 自定义:漂移窗随配置移动" {
     access_ttl_ms=60000L,
     refresh_ttl_ms=600000L,
   )
-  let issued = @moongard.issue(
+  let issued = must_issue(
     strict,
     signer,
     1000000L,
@@ -479,4 +479,32 @@ async test "G2 audit 钩子错误:fail-closed 且 dispatch 不执行" {
   let out = door.run(1000000L, token.token, "hi")
   assert_true(out is Err(@moongard.GuardErr::Audit(_)))
   assert_eq(hits.length(), 0)
+}
+
+///|
+async test "G2 noraise 钩子:async 字面量显式 noraise 全链绿" {
+  let door = @moongard.Guard::new(
+    config=g1_config(),
+    verifier=g1_signer(),
+    revocations=@memstore.MemRevocationStore::new(),
+    resolve=async fn(
+      name : String,
+    ) -> Result[DUser?, @moongard.HookError] noraise {
+      @async.sleep(0)
+      Ok(Some({ name, }))
+    },
+    dispatch=async fn(
+      u : DUser,
+      _req : String,
+    ) -> Result[String, @moongard.HookError] noraise {
+      @async.sleep(0)
+      Ok("\{u.name}!")
+    },
+  )
+  let token = g2_login("jti-noraise")
+  let out = door.run(1000000L, token.token, "yo")
+  match out {
+    Ok(resp) => assert_eq(resp, "alice!")
+    Err(_) => abort("noraise 钩子全链应绿")
+  }
 }

@@ -184,3 +184,216 @@ async test "session: refresh 协议换挡可承载自定义信封 refresh 票" {
     _ => abort("缺信封前缀应 Verify(Malformed)")
   }
 }
+
+///|
+async test "session: issue_session 校验空 sub/family/jti 返回 IssueErr" {
+  let mem = @memstore.MemRefreshStore::new()
+  let store : &@moongard.RefreshStore = mem
+  assert_true(
+    @moongard.issue_session(
+      g1_config(),
+      g1_signer(),
+      store,
+      1000000L,
+      "",
+      "fam-val",
+      "jti-a",
+      "jti-r",
+    )
+    is Err(@moongard.IssueErr::EmptySub),
+  )
+  assert_true(
+    @moongard.issue_session(
+      g1_config(),
+      g1_signer(),
+      store,
+      1000000L,
+      "alice",
+      "",
+      "jti-a",
+      "jti-r",
+    )
+    is Err(@moongard.IssueErr::EmptySid),
+  )
+  assert_true(
+    @moongard.issue_session(
+      g1_config(),
+      g1_signer(),
+      store,
+      1000000L,
+      "alice",
+      "fam-val",
+      "",
+      "jti-r",
+    )
+    is Err(@moongard.IssueErr::EmptyJti),
+  )
+  assert_true(
+    @moongard.issue_session(
+      g1_config(),
+      g1_signer(),
+      store,
+      1000000L,
+      "alice",
+      "fam-val",
+      "jti-a",
+      "",
+    )
+    is Err(@moongard.IssueErr::EmptyJti),
+  )
+  match store.get("jti-r") {
+    Ok(None) => ()
+    _ => abort("校验失败不应入账")
+  }
+}
+
+///|
+async test "session: put/issue_session 重复 jti 显式 Conflict 且不覆盖" {
+  let mem = @memstore.MemRefreshStore::new()
+  let store : &@moongard.RefreshStore = mem
+  let _ = login(store, "fam-dup1", "jti-dup-r")
+  let clash : @moongard.RefreshRecord = {
+    family_id: "fam-dup2",
+    sub: "mallory",
+    issued_at: 1000000L,
+    expires_at: 1600000L,
+    used: false,
+    revoked: false,
+  }
+  match store.put("jti-dup-r", clash) {
+    Err(@moongard.StoreError::Conflict(_)) => ()
+    _ => abort("重复 put 应返回 Conflict")
+  }
+  match store.get("jti-dup-r") {
+    Ok(Some(r)) => {
+      assert_eq(r.family_id, "fam-dup1")
+      assert_eq(r.sub, "alice")
+    }
+    _ => abort("原记录应保持不变")
+  }
+  match
+    @moongard.issue_session(
+      g1_config(),
+      g1_signer(),
+      store,
+      1000000L,
+      "bob",
+      "fam-dup3",
+      "jti-a-new",
+      "jti-dup-r",
+    ) {
+    Err(@moongard.IssueErr::Store(@moongard.StoreError::Conflict(_))) => ()
+    _ => abort("issue_session 重复 refresh jti 应 Store(Conflict)")
+  }
+}
+
+///|
+async test "session: refresh_session 重放强制撤 access 族" {
+  let mem = @memstore.MemRefreshStore::new()
+  let store : &@moongard.RefreshStore = mem
+  let revocations = @memstore.MemRevocationStore::new()
+  let rev : &@moongard.RevocationStore = revocations
+  let issued = match
+    @moongard.issue_session(
+      g1_config(),
+      g1_signer(),
+      store,
+      1000000L,
+      "alice",
+      "fam-rs1",
+      "jti-a-rs1",
+      "jti-r-rs1",
+    ) {
+    Ok(s) => s
+    Err(_) => abort("issue_session 应成功")
+  }
+  let rotated = match
+    @moongard.refresh_session(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      rev,
+      1000001L,
+      issued.refresh.token,
+      "jti-r-rs2",
+    ) {
+    Ok(r) => r
+    Err(_) => abort("refresh_session 正常换发应成功")
+  }
+  assert_eq(rotated.family_id, "fam-rs1")
+  let door = g2_guard(rev)
+  assert_true(door.run(1000001L, issued.access.token, "hi") is Ok(_))
+  match
+    @moongard.refresh_session(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      rev,
+      1000002L,
+      issued.refresh.token,
+      "jti-r-rs3",
+    ) {
+    Err(@moongard.RefreshErr::Replayed(family)) => assert_eq(family, "fam-rs1")
+    _ => abort("重放应返回 Replayed")
+  }
+  match rev.family_revoked("fam-rs1", 1000002L) {
+    Ok(b) => assert_true(b)
+    Err(_) => abort("family_revoked 应成功")
+  }
+  let out = door.run(1000002L, issued.access.token, "hi")
+  assert_true(out is Err(@moongard.GuardErr::Revoked))
+}
+
+///|
+async test "session: refresh_session 重放撤族存储失败返回 RevokeFailed" {
+  let mem = @memstore.MemRefreshStore::new()
+  let store : &@moongard.RefreshStore = mem
+  let failing : &@moongard.RevocationStore = FailingRevocationStore::{ }
+  let issued = match
+    @moongard.issue_session(
+      g1_config(),
+      g1_signer(),
+      store,
+      1000000L,
+      "alice",
+      "fam-rf",
+      "jti-a-rf",
+      "jti-r-rf",
+    ) {
+    Ok(s) => s
+    Err(_) => abort("issue_session 应成功")
+  }
+  let _ = match
+    @moongard.refresh_session(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      failing,
+      1000001L,
+      issued.refresh.token,
+      "jti-r-rf2",
+    ) {
+    Ok(r) => r
+    Err(_) => abort("首次换发应成功(未触吊销表)")
+  }
+  match
+    @moongard.refresh_session(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      failing,
+      1000002L,
+      issued.refresh.token,
+      "jti-r-rf3",
+    ) {
+    Err(@moongard.RefreshErr::RevokeFailed(errs)) => {
+      assert_eq(errs.length(), 1)
+      assert_true(errs[0] is @moongard.StoreError::Backend(_))
+    }
+    _ => abort("重放但撤族失败应返回 RevokeFailed")
+  }
+}

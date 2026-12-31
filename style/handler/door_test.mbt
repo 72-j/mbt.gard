@@ -63,7 +63,7 @@ async test "handler 方言:三回调 mount,全链绿+审计四行" {
     revocations=@memstore.MemRevocationStore::new(),
     handler~,
   )
-  let token = @moongard.issue(
+  let token = must_issue(
     hd_config(),
     hd_signer(),
     1000000L,
@@ -96,7 +96,7 @@ async test "handler 方言:陌生人 resolve 拒,审计三行带拒因" {
     revocations=@memstore.MemRevocationStore::new(),
     handler~,
   )
-  let bob = @moongard.issue(
+  let bob = must_issue(
     hd_config(),
     hd_signer(),
     1000000L,
@@ -140,7 +140,7 @@ async test "handler 方言:demo 预设一键起门(名单+回声+上屏)" {
     revocations=@memstore.MemRevocationStore::new(),
     handler~,
   )
-  let alice = @moongard.issue(
+  let alice = must_issue(
     hd_config(),
     hd_signer(),
     1000000L,
@@ -149,7 +149,7 @@ async test "handler 方言:demo 预设一键起门(名单+回声+上屏)" {
     "jti-hd1",
   )
   assert_true(door.run(1000000L, alice.token, Json::string("x")) is Ok(_))
-  let bob = @moongard.issue(
+  let bob = must_issue(
     hd_config(),
     hd_signer(),
     1000000L,
@@ -159,4 +159,20 @@ async test "handler 方言:demo 预设一键起门(名单+回声+上屏)" {
   )
   let out = door.run(1000000L, bob.token, Json::string("x"))
   assert_true(out is Err(@moongard.GuardErr::Unresolved("bob")))
+}
+
+///|
+/// 测试助手:成功路径签发。
+fn must_issue(
+  config : @moongard.GuardConfig,
+  signer : &@moongard.Signer,
+  now : Int64,
+  sub : String,
+  typ : @moongard.TokenType,
+  jti : String,
+) -> @moongard.Issued {
+  match @moongard.issue(config, signer, now, sub, typ, jti) {
+    Ok(issued) => issued
+    Err(e) => abort("must_issue 失败: \{e.to_repr()}")
+  }
 }

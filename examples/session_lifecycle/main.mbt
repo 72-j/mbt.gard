@@ -93,23 +93,27 @@ async fn main {
       refresh.token,
       "jti-r2",
     ) {
-    Ok(r) => {
-      let access2 = @moongard.issue_with_sid(
-        config,
-        signer,
-        now,
-        r.sub,
-        @moongard.TokenType::Access,
-        "jti-a2",
-        r.family_id,
-      )
-      live_access = access2.token
-      live_jti = "jti-a2"
-      live_refresh = r.refresh.token
-      println(
-        "  换发成功:新 refresh 入族 \{r.family_id},新 access 已发",
-      )
-    }
+    Ok(r) =>
+      match
+        @moongard.issue_with_sid(
+          config,
+          signer,
+          now,
+          r.sub,
+          @moongard.TokenType::Access,
+          "jti-a2",
+          r.family_id,
+        ) {
+        Ok(access2) => {
+          live_access = access2.token
+          live_jti = "jti-a2"
+          live_refresh = r.refresh.token
+          println(
+            "  换发成功:新 refresh 入族 \{r.family_id},新 access 已发",
+          )
+        }
+        Err(e) => println("  access 签发失败 → \{e.to_repr()}")
+      }
     Err(_) => println("  换发败(意外)")
   }
   println("")

@@ -78,3 +78,9 @@ pub extend HookError with Eq::{not_equal, equal}
 
 ///|
 pub extend HookError with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+pub extend IssueErr with Eq::{not_equal, equal}
+
+///|
+pub extend IssueErr with @moonbitlang/core/debug.Debug::{to_repr}

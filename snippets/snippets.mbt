@@ -7,7 +7,7 @@ pub fn snippet_issue_verify(
   key : Bytes,
   jti_a : String,
   jti_r : String,
-) -> Result[@moongard.Claims, @moongard.VerifyErr] {
+) -> Result[@moongard.Claims, String] {
   let config = @moongard.GuardConfig::make(
     issuer="demo-iss",
     audience="demo-app",
@@ -15,29 +15,41 @@ pub fn snippet_issue_verify(
     refresh_ttl_ms=600000L,
   )
   let signer = @mooncry.HmacSha256Signer::new(key)
-  let access = @moongard.issue(
-    config,
-    signer,
-    now,
-    "alice",
-    @moongard.TokenType::Access,
-    jti_a,
-  )
-  let _refresh = @moongard.issue(
-    config,
-    signer,
-    now,
-    "alice",
-    @moongard.TokenType::Refresh,
-    jti_r,
-  )
-  @moongard.verify_for(
-    config,
-    signer,
-    now,
-    access.token,
-    @moongard.TokenType::Access,
-  )
+  let access = match
+    @moongard.issue(
+      config,
+      signer,
+      now,
+      "alice",
+      @moongard.TokenType::Access,
+      jti_a,
+    ) {
+    Ok(issued) => issued
+    Err(e) => return Err("签发失败: \{e.to_repr()}")
+  }
+  let _refresh = match
+    @moongard.issue(
+      config,
+      signer,
+      now,
+      "alice",
+      @moongard.TokenType::Refresh,
+      jti_r,
+    ) {
+    Ok(issued) => issued
+    Err(e) => return Err("签发失败: \{e.to_repr()}")
+  }
+  match
+    @moongard.verify_for(
+      config,
+      signer,
+      now,
+      access.token,
+      @moongard.TokenType::Access,
+    ) {
+    Ok(claims) => Ok(claims)
+    Err(e) => Err("校验失败: \{e.to_repr()}")
+  }
 }
 
 ///|
@@ -46,7 +58,7 @@ pub async fn snippet_session_flow(
   key : Bytes,
   store : &@moongard.RefreshStore,
   revocations : &@moongard.RevocationStore,
-) -> Result[Unit, @moongard.StoreError] {
+) -> Result[Unit, @moongard.IssueErr] {
   let config = @moongard.GuardConfig::make(
     issuer="demo-iss",
     audience="demo-app",
@@ -62,7 +74,17 @@ pub async fn snippet_session_flow(
     Err(e) => return Err(e)
   }
   let _ = session.access
-  @moongard.revoke_session(store, revocations, "fam-1", "jti-a1", now + 700000L)
+  match
+    @moongard.revoke_session(
+      store,
+      revocations,
+      "fam-1",
+      "jti-a1",
+      now + 700000L,
+    ) {
+    Ok(_) => Ok(())
+    Err(errs) => Err(@moongard.IssueErr::Store(errs[0]))
+  }
 }
 
 ///|
@@ -81,7 +103,7 @@ pub fn snippet_key_ring(
 pub fn snippet_ed25519_verify(
   now : Int64,
   seed : Bytes,
-) -> Result[@moongard.Claims, @moongard.VerifyErr] {
+) -> Result[@moongard.Claims, String] {
   let config = @moongard.GuardConfig::make(
     issuer="demo-iss",
     audience="demo-app",
@@ -90,21 +112,29 @@ pub fn snippet_ed25519_verify(
   )
   let signer = @mooncry.Ed25519Signer::new(seed)
   let verifier = @mooncry.Ed25519Verifier::new(signer.public_key())
-  let issued = @moongard.issue(
-    config,
-    signer,
-    now,
-    "alice",
-    @moongard.TokenType::Access,
-    "jti-ed",
-  )
-  @moongard.verify_for(
-    config,
-    verifier,
-    now,
-    issued.token,
-    @moongard.TokenType::Access,
-  )
+  let issued = match
+    @moongard.issue(
+      config,
+      signer,
+      now,
+      "alice",
+      @moongard.TokenType::Access,
+      "jti-ed",
+    ) {
+    Ok(issued) => issued
+    Err(e) => return Err("签发失败: \{e.to_repr()}")
+  }
+  match
+    @moongard.verify_for(
+      config,
+      verifier,
+      now,
+      issued.token,
+      @moongard.TokenType::Access,
+    ) {
+    Ok(claims) => Ok(claims)
+    Err(e) => Err("校验失败: \{e.to_repr()}")
+  }
 }
 
 ///|
