@@ -4,7 +4,7 @@ version = "0.3.2"
 
 readme = "README.md"
 
-repository = "https://github.com/72-j/mbt.gard"
+repository = "https://www.gitlink.org.cn/thy7/mbt.gard"
 
 license = "Apache-2.0"
 
