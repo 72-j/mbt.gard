@@ -113,9 +113,9 @@ let ring = @moongard.KeyRingVerifier::new([
 req/resp 走 Json,全程不写 async:
 
 ```moonbit
-pub impl @handler.DoorHandler for MyDoor with admit(self : MyDoor, sub : String) -> Bool { ... }
-pub impl @handler.DoorHandler for MyDoor with dispatch(self : MyDoor, sub : String, req : Json) -> Json { ... }
-pub impl @handler.DoorHandler for MyDoor with audit(self : MyDoor, e : @moongard.AuditEvent) -> Unit { ... }
+pub impl @handler.DoorHandler for MyDoor with fn admit(self : MyDoor, sub : String) -> Bool { ... }
+pub impl @handler.DoorHandler for MyDoor with fn dispatch(self : MyDoor, sub : String, req : Json) -> Json { ... }
+pub impl @handler.DoorHandler for MyDoor with fn audit(self : MyDoor, e : @moongard.AuditEvent) -> Unit { ... }
 
 let door = @handler.mount(config=config, verifier=verifier,
                           revocations=revocations, handler=my_door)

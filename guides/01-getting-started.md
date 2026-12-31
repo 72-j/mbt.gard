@@ -5,18 +5,17 @@
 ## 1. 安装
 
 ```bash
-moon add thy1016/moongard   # 安装模块本体(子包随模块提供)
+moon add thy1016/moongard@0.3.0
 ```
 
-消费包 `moon.pkg` 的 import 块按需加上子包路径,前缀分别为
-`@moongard` / `@mooncry` / `@memstore` / `@handler`:
+子包属于同一模块，不再逐个 `moon add`。消费包 `moon.pkg` 按需声明 import:
 
 ```moonbit
 import {
-  "thy1016/moongard",
-  "thy1016/moongard/adapter/mooncry",   // 真加密面(HMAC-SHA256)
-  "thy1016/moongard/memstore",          // 内存账本(族谱/吊销表)
-  "thy1016/moongard/style/handler",     // 回调方言
+  "thy1016/moongard" @moongard,
+  "thy1016/moongard/adapter/mooncry" @mooncry, // HMAC/Ed25519/AES-GCM
+  "thy1016/moongard/memstore" @memstore,        // 内存账本
+  "thy1016/moongard/style/handler" @handler,    // 回调方言
 }
 ```
 
@@ -76,7 +75,7 @@ match door.run(now_ms(), token.token, Json::string("读空间 doc1")) {
 |---|---|---|
 | `Unresolved(sub)` | 陌生人 | admit 回 false:名单没这个人 |
 | `Verify(Expired)` | 票过期 | 用 access 过了 TTL+drift;去换发(见 03 篇) |
-| `Verify(BadMac)` | 签名不符 | 票被改过,或签发/验签不是同一 signer |
+| `Verify(BadMac)` | 签名不符 | 票被改过，或签名/验签钥匙/算法不匹配 |
 | `Verify(WrongType)` | 型不符 | 拿 refresh 票走 access 门(反之亦然) |
 | `Revoked` | 已吊销 | 登出或紧急停门后 |
 

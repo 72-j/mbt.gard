@@ -23,7 +23,7 @@ struct MyDoor {
 }
 
 ///|
-pub impl @handler.DoorHandler for MyDoor with admit(
+pub impl @handler.DoorHandler for MyDoor with fn admit(
   self : MyDoor,
   sub : String,
 ) -> Bool {
@@ -31,7 +31,7 @@ pub impl @handler.DoorHandler for MyDoor with admit(
 }
 
 ///|
-pub impl @handler.DoorHandler for MyDoor with dispatch(
+pub impl @handler.DoorHandler for MyDoor with fn dispatch(
   self : MyDoor,
   sub : String,
   req : Json,
@@ -40,7 +40,7 @@ pub impl @handler.DoorHandler for MyDoor with dispatch(
 }
 
 ///|
-pub impl @handler.DoorHandler for MyDoor with audit(
+pub impl @handler.DoorHandler for MyDoor with fn audit(
   self : MyDoor,
   e : @moongard.AuditEvent,
 ) -> Unit {

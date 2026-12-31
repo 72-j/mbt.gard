@@ -1,7 +1,8 @@
 // main.mbt — 换 verify 算法演示:同一管线,Signer/Verifier 位三换三绿
 // 运行:cd moongard && moon run examples/signer_swap --target native
-// D-G6 复利现场:算法住 adapter 墙后,框架与管线零改。交叉核验全拒
-// 则演示安全面:签发与验签必须同算法同钥,算法间不换算。
+// D-G6 复利现场:Ed25519 直接来自 adapter/mooncry;HMAC-SHA512 与
+// AES-CMAC 是本示例用 mooncry 原语自封装的 Signer/Verifier。交叉核验
+// 全拒则演示安全面:签发与验签必须同算法同钥,算法间不换算。
 
 ///|
 /// HMAC-SHA512 签名者(key ≥ 32B 建议)。

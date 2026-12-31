@@ -30,20 +30,9 @@ async fn main {
   let store : &@moongard.RefreshStore = family
   let revocations = @memstore.MemRevocationStore::new()
   let rev : &@moongard.RevocationStore = revocations
-  // 真实门禁两查:先吊销表,后令牌校验。
-  let door_check = async fn(
-    now : Int64,
-    jti : String,
-    token : String,
-  ) -> String {
-    let revoked = match rev.revoked(jti, now) {
-      Ok(b) => b
-      Err(_) => return "拒(吊销表错误)"
-    }
-    if revoked {
-      return "拒(已吊销——登出生效)"
-    }
-    match
+  // 与 Guard 的四段顺序一致:先 verify,再按 claims.jti 查吊销。
+  let door_check = async fn(now : Int64, token : String) -> String {
+    let claims = match
       @moongard.verify_for(
         config,
         signer,
@@ -51,8 +40,17 @@ async fn main {
         token,
         @moongard.TokenType::Access,
       ) {
-      Ok(_) => "放行"
-      Err(e) => "拒(\{reason(e)})"
+      Ok(claims) => claims
+      Err(e) => return "拒(\{reason(e)})"
+    }
+    let revoked = match rev.revoked(claims.jti, now) {
+      Ok(value) => value
+      Err(_) => return "拒(吊销表错误)"
+    }
+    if revoked {
+      "拒(已吊销——登出生效)"
+    } else {
+      "放行"
     }
   }
   println("== 幕 1 登录:双 token 入手 ==")
@@ -88,12 +86,12 @@ async fn main {
   println("")
   println("== 幕 2 十秒后进门:放行 ==")
   now = 1010000L
-  let verdict = door_check(now, "jti-a1", access.token)
+  let verdict = door_check(now, access.token)
   println("  now=\{now} → \{verdict}")
   println("")
   println("== 幕 3 四十秒后:access 过期,refresh 换发续命 ==")
   now = 1040000L
-  let verdict = door_check(now, "jti-a1", access.token)
+  let verdict = door_check(now, access.token)
   println("  now=\{now} → \{verdict}")
   let mut live_access = access.token
   let mut live_jti = "jti-a1"
@@ -129,13 +127,13 @@ async fn main {
   println("")
   println("== 幕 4 新 access 进门:会话无感续命 ==")
   now = 1045000L
-  let verdict = door_check(now, live_jti, live_access)
+  let verdict = door_check(now, live_access)
   println("  now=\{now} → \{verdict}")
   println("")
   println("== 幕 5 登出:吊销 access + 撤 refresh 全族 ==")
   let _ = rev.revoke(live_jti, 1075000L)
   let _ = store.revoke_family("fam-1")
-  let gate = door_check(now, live_jti, live_access)
+  let gate = door_check(now, live_access)
   println("  now=\{now} → 门禁:\{gate}")
   match
     @moongard.refresh(

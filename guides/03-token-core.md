@@ -1,7 +1,8 @@
 # 03 · token 核与旋转
 
-token 核是纯函数面:签发、校验、带门校验、换发,时间与熵全参数注入
-(核心零时钟零随机——测试不睡不 mock,生产用真钟 + CSPRNG)。
+签发、校验与带门校验是纯函数；换发把原子账本操作委托给 async
+`RefreshStore::rotate`。时间与熵全参数注入(核心零时钟零随机——测试
+不睡不 mock,生产用真钟 + CSPRNG)。
 
 ## 线形
 
@@ -16,8 +17,9 @@ kid = 签发密钥标识;sid = 会话族号(与 refresh family_id 对齐,空串=
 - 线形长度上限 16KiB:超长票在 base64 解码前按 `Malformed` 拒。
 - 载荷是 base64url 明文(只签名、不加密):claims 对持票方可读,勿放
   敏感数据。
-- 校验序(mac 核 → 定型 → iss/aud → 时间窗)是框架私产,任何一段拒
-  即短路;mac 校验**先于**载荷解析,不可信字节不碰。
+- 核心校验序(mac 核 → 定型 → iss/aud → 时间窗)固定,任何一段拒即
+  短路;`AuthProtocol` 只能解包，不能跳过它。mac 校验**先于**载荷解析,
+  不可信字节不碰。
 
 ## 三式
 
@@ -90,10 +92,10 @@ match @moongard.refresh(config, signer, signer, store, now, old_token, "jti-new"
 登出/紧急下线同理:`store.revoke_family(family_id)` 一行走人。这里撤销的
 是 refresh family;access 票的即时失效仍由独立 `RevocationStore` 管理。
 
-> 账本清扫注意:memstore 的 `sweep(now)` 按 `now > expires_at` 清除。
-> 若 `allowed_drift_ms` 大于 0,应把 sweep 的 `now` 延后到
-> `expires_at + allowed_drift_ms` 之后,否则漂移窗内重放已用票会因记录
-> 缺失降级为 `UnknownToken`(不触发撤族)。
+> 账本清扫注意:memstore 应优先用
+> `sweep_after(now, config.allowed_drift_ms)`，让记录活过 verify 的 drift
+> 窗。只用 `sweep(now)` 会在漂移窗内把已用票清掉，使重放降级为
+> `UnknownToken` 而不触发撤族。
 
 ## 错误面(token 核)
 

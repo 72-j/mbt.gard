@@ -1,7 +1,7 @@
 # 04 · 四段管线与 Guard 全形
 
-Guard 是认证门的单构造点:三个钩子由你注入,协议与算法可换挡,四段
-语义框架私产。本篇讲全形与高级用法。
+Guard 是认证门的单构造点:三个钩子由你注入，签名/信封可换挡；四段顺序
+与核心校验链固定。本篇讲全形与高级用法。
 
 ## 四段语义
 
@@ -64,18 +64,21 @@ let resp = door.run(now_ms(), access_token, req) // 泛型 TReq/TResp 任意
 trait,构造时挂上;**协议只能交付待验 payload/mac,不能直接返回 Claims**:
 
 ```moonbit
-pub(open) trait AuthProtocol {
-  async fn extract(
-    self : Self,
-    raw : String,
-    typ : TokenType,
-  ) -> Result[SignedPayload, VerifyErr]
+struct PrefixProtocol {
+  prefix : String
 }
 
-// 例:自定义 "v2|token" 信封,只剥前缀并解出 payload/mac
-pub impl AuthProtocol for PrefixProtocol with extract(self, raw, typ) {
-  let token = strip_v2_prefix(raw)
-  decode_to_signed_payload(token) // SignedPayload{ kid, payload, mac }
+pub impl @moongard.AuthProtocol for PrefixProtocol with fn extract(
+  self : PrefixProtocol,
+  raw : String,
+  typ : @moongard.TokenType,
+) -> Result[@moongard.SignedPayload, @moongard.VerifyErr] {
+  if !raw.has_prefix(self.prefix) {
+    return Err(@moongard.VerifyErr::Malformed("missing protocol prefix"))
+  }
+  // 只剥信封前缀；内部仍委托默认 bearer 信封解包。
+  let inner = @moongard.TokenProtocol::new()
+  inner.extract(raw[self.prefix.length():].to_owned(), typ)
 }
 ```
 
@@ -97,5 +100,6 @@ access 与 refresh。`Verifier` 本身仍是可信实现;恶意实现可以自�
 ## 测试建议
 
 - 每段拒绝一罐(verify 拒/revoked/unresolved),断言 audit 行数与行序。
-- 协议换挡一罐:自定义协议下合法凭据过、非法凭据拒。
+- 协议换挡一罐:自定义信封解出的签名有效则过，伪造 `kid/payload/mac`
+  则拒;协议不能直接产出 Claims。
 - 参考实作:`memstore/guard_test.mbt`(全链/短路/换挡齐全)。

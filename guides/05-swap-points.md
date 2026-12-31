@@ -60,7 +60,7 @@ struct ChaChaCipher {
 }
 
 ///|
-impl @moongard.Cipher for ChaChaCipher with seal(
+pub impl @moongard.Cipher for ChaChaCipher with fn seal(
   self, plaintext : Bytes, nonce : Bytes, aad : Bytes,
 ) -> Bytes {
   // ct ‖ tag 线形自定,open 对称撕开
@@ -68,7 +68,7 @@ impl @moongard.Cipher for ChaChaCipher with seal(
 }
 
 ///|
-impl @moongard.Cipher for ChaChaCipher with open(
+pub impl @moongard.Cipher for ChaChaCipher with fn open(
   self, ciphertext : Bytes, nonce : Bytes, aad : Bytes,
 ) -> Bytes? {
   ... // 验签失败返回 None,不抛不 abort
@@ -86,6 +86,12 @@ pub impl @moongard.RefreshStore for CouchStore with fn put(
   ...
 }
 
+pub impl @moongard.RefreshStore for CouchStore with fn get(
+  self, jti : String,
+) -> Result[@moongard.RefreshRecord?, @moongard.StoreError] {
+  ...
+}
+
 pub impl @moongard.RefreshStore for CouchStore with fn rotate(
   self,
   old_jti : String,
@@ -98,6 +104,12 @@ pub impl @moongard.RefreshStore for CouchStore with fn rotate(
   // Rotated(后继新记录,与 store.get(next_jti) 逐字段一致;旧票 used=true)
   ...
 }
+
+pub impl @moongard.RefreshStore for CouchStore with fn revoke_family(
+  self, family_id : String,
+) -> Result[Unit, @moongard.StoreError] {
+  ...
+}
 ```
 
 异步 + 错误约定:存储 trait 方法均为 async + `Result[_, StoreError]`;
@@ -106,9 +118,9 @@ pub impl @moongard.RefreshStore for CouchStore with fn rotate(
 按 `now` 判定。多实例部署必须让 `rotate` 与 `revoke_family` 在同一线性化
 状态机上执行；否则不能宣称一次性旋转。
 
-## 信道位(外置)
+## 信道位(外置，不属于上述六 trait)
 
-第五位 `Handshake` 住 moonkcp `secchan`(PSK-CR 已通,Noise IKpsk2
+独立位 `Handshake` 住 moonkcp `secchan`(PSK-CR 已通,Noise IKpsk2
 备位)。会话密钥以 `SessionKeys{key_c2s, key_s2c}` 为唯一交换物——
 任何握手产出这对钥即可与记录层对接。选型参考 secchan 设计卷 §七
 (PSK-CR / Noise IKpsk2 / NK·KK·XX / 签名挑战 / mTLS / ML-KEM 对照表)。
@@ -128,8 +140,8 @@ PBKDF2/Argon2 是口令拉伸器,**永不进 token 校验路**(校验高频,快�
 let door = @moongard.Guard::new(
   config=config,
   verifier=my_ed25519_verifier, // 换算法/换钥环
-  revocations=my_couch_store,   // 换存储
-  protocol=my_protocol,         // 换协议(可省)
+  revocations=my_revocation_store, // 换吊销存储
+  protocol=my_envelope_protocol,   // 换信封解包(可省)
   resolve=..., dispatch=..., audit=...,
 )
 ```
