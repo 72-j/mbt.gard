@@ -367,7 +367,8 @@ Ed25519 负向测试与存储协议 v1 跨实现一致性检查。四个示例�
 (`moon run examples/<名称> --target native`)。
 文档核心用法另有编译门包 `snippets/`(随 `moon check --deny-warn` 检查);
 钩子体无异步操作时写 `fn`(避免 unused_async),需要 await 时写
-`async fn ... noraise`。
+`async fn ... noraise`。README 测试数与 `moon test` 实际总数的对账由
+`ci/test-count-check.sh` 在 CI 静态门执行。
 
 ## 许可证
 

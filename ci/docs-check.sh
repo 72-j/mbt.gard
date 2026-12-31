@@ -1,10 +1,11 @@
 #!/bin/sh
-# ===== 文档门（docs-check）：guides/** 的结构与可发现性 =====
-# 四底线，全部可机检（任一不满足即红）：
+# ===== 文档门（docs-check）：guides/** 的结构、可发现性与测试数对账 =====
+# 五底线，全部可机检（任一不满足即红）：
 #   ① 每页恰一个 H1（排除代码块内的 `#` 注释）；
 #   ② 相对链接零死链（guides/** 与 README.md、spec.md、SECURITY.md、CHANGELOG.md 同扫——引用必须可达）；
 #   ③ guides 页命名 kebab-case（[a-z0-9][a-z0-9-]*.md）；
-#   ④ 每个非索引页被 guides/README.md 索引（防孤岛页）。
+#   ④ 每个非索引页被 guides/README.md 索引（防孤岛页）；
+#   ⑤ README 测试数声明 = moon test 实际总数（委托 ci/test-count-check.sh）。
 set -u
 cd "$(git rev-parse --show-toplevel)"
 fail=0
@@ -44,6 +45,11 @@ for p in guides/*.md; do
   grep -q "$(basename "$p")" guides/README.md || { bad "④ $p 未被 guides/README.md 索引"; island=$((island+1)); }
 done
 [ "$island" = "0" ] && ok "④ 索引覆盖全（无孤岛页）"
+
+# ⑤ 测试数对账（README 声明 = moon test 实际总数）
+if ! sh ci/test-count-check.sh; then
+  fail=1
+fi
 
 if [ "$fail" = "0" ]; then
   echo "== 文档门全绿 ✓ =="
