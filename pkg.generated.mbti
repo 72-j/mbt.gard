@@ -8,15 +8,15 @@ import {
 // Values
 pub fn issue(GuardConfig, &Signer, Int64, String, TokenType, String) -> Result[Issued, IssueErr]
 
-pub async fn issue_session(GuardConfig, &Signer, &RefreshStore, Int64, String, String, String, String) -> Result[SessionIssued, IssueErr]
+pub async fn issue_session(GuardConfig, &Signer, &RefreshStore, Int64, String, String, String, String) -> Result[SessionIssued, IssueErr] noraise
 
 pub fn issue_with_sid(GuardConfig, &Signer, Int64, String, TokenType, String, String) -> Result[Issued, IssueErr]
 
-pub async fn refresh(GuardConfig, &Signer, &Verifier, &RefreshStore, Int64, String, String, protocol? : &AuthProtocol) -> Result[Refreshed, RefreshErr]
+pub async fn refresh(GuardConfig, &Signer, &Verifier, &RefreshStore, Int64, String, String, protocol? : &AuthProtocol) -> Result[Refreshed, RefreshErr] noraise
 
-pub async fn refresh_session(GuardConfig, &Signer, &Verifier, &RefreshStore, &RevocationStore, Int64, String, String, protocol? : &AuthProtocol) -> Result[Refreshed, RefreshErr]
+pub async fn refresh_session(GuardConfig, &Signer, &Verifier, &RefreshStore, &RevocationStore, Int64, String, String, protocol? : &AuthProtocol) -> Result[Refreshed, RefreshErr] noraise
 
-pub async fn revoke_session(&RefreshStore, &RevocationStore, String, String, Int64) -> Result[Unit, Array[StoreError]]
+pub async fn revoke_session(&RefreshStore, &RevocationStore, String, String, Int64) -> Result[Unit, Array[StoreError]] noraise
 
 pub fn verify(GuardConfig, &Verifier, Int64, String) -> Result[Claims, VerifyErr]
 
@@ -62,7 +62,7 @@ pub struct Guard[TSubj, TReq, TResp] {
   audit : (async (AuditEvent) -> Result[Unit, HookError] noraise)?
 }
 pub fn[TSubj, TReq, TResp] Guard::new(config~ : GuardConfig, verifier~ : &Verifier, revocations~ : &RevocationStore, resolve~ : async (String) -> Result[TSubj?, HookError] noraise, dispatch~ : async (TSubj, TReq) -> Result[TResp, HookError] noraise, audit? : async (AuditEvent) -> Result[Unit, HookError] noraise, protocol? : &AuthProtocol) -> Self[TSubj, TReq, TResp]
-pub async fn[TSubj, TReq, TResp] Guard::run(Self[TSubj, TReq, TResp], Int64, String, TReq) -> Result[TResp, GuardErr]
+pub async fn[TSubj, TReq, TResp] Guard::run(Self[TSubj, TReq, TResp], Int64, String, TReq) -> Result[TResp, GuardErr] noraise
 
 #derive(Eq, @debug.Debug)
 pub(all) struct GuardConfig {
@@ -200,7 +200,7 @@ pub fn StoreError::to_repr(Self) -> @debug.Repr
 
 pub struct TokenProtocol {
 }
-pub async fn TokenProtocol::extract(Self, String, TokenType) -> Result[SignedPayload, VerifyErr]
+pub async fn TokenProtocol::extract(Self, String, TokenType) -> Result[SignedPayload, VerifyErr] noraise
 pub fn TokenProtocol::new() -> Self
 pub impl AuthProtocol for TokenProtocol
 
@@ -233,7 +233,7 @@ pub fn VerifyErr::to_repr(Self) -> @debug.Repr
 
 // Traits
 pub(open) trait AuthProtocol {
-  async fn extract(Self, String, TokenType) -> Result[SignedPayload, VerifyErr]
+  async fn extract(Self, String, TokenType) -> Result[SignedPayload, VerifyErr] noraise
 }
 
 pub(open) trait Cipher {
@@ -242,17 +242,17 @@ pub(open) trait Cipher {
 }
 
 pub(open) trait RefreshStore {
-  async fn put(Self, String, RefreshRecord) -> Result[Unit, StoreError]
-  async fn get(Self, String) -> Result[RefreshRecord?, StoreError]
-  async fn rotate(Self, String, String, Int64, Int64) -> Result[RotateOutcome, StoreError]
-  async fn revoke_family(Self, String) -> Result[Unit, StoreError]
+  async fn put(Self, String, RefreshRecord) -> Result[Unit, StoreError] noraise
+  async fn get(Self, String) -> Result[RefreshRecord?, StoreError] noraise
+  async fn rotate(Self, String, String, Int64, Int64) -> Result[RotateOutcome, StoreError] noraise
+  async fn revoke_family(Self, String) -> Result[Unit, StoreError] noraise
 }
 
 pub(open) trait RevocationStore {
-  async fn revoked(Self, String, Int64) -> Result[Bool, StoreError]
-  async fn revoke(Self, String, Int64) -> Result[Unit, StoreError]
-  async fn family_revoked(Self, String, Int64) -> Result[Bool, StoreError]
-  async fn revoke_family(Self, String, Int64) -> Result[Unit, StoreError]
+  async fn revoked(Self, String, Int64) -> Result[Bool, StoreError] noraise
+  async fn revoke(Self, String, Int64) -> Result[Unit, StoreError] noraise
+  async fn family_revoked(Self, String, Int64) -> Result[Bool, StoreError] noraise
+  async fn revoke_family(Self, String, Int64) -> Result[Unit, StoreError] noraise
 }
 
 pub(open) trait Signer {

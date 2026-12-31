@@ -9,9 +9,9 @@ D-G20)。
 | 签名 | `Signer`(key_id/sign) | adapter/mooncry `HmacSha256Signer` / `Ed25519Signer` |
 | 验签 | `Verifier`(verify(kid, payload, mac)) | 同上 + 只持公钥的 `Ed25519Verifier`;`KeyRingVerifier` 多钥环 |
 | AEAD | `Cipher`(seal/open) | adapter/mooncry `AesGcmCipher` |
-| refresh 存储 | `RefreshStore`(async put/get/rotate/revoke_family → Result) | memstore(含 sweep/sweep_after) |
-| 吊销存储 | `RevocationStore`(async revoked/revoke + 族吊销,带 expires_at) | memstore |
-| 认证信封 | `AuthProtocol`(extract(raw, typ) → SignedPayload) | 核心 `TokenProtocol` |
+| refresh 存储 | `RefreshStore`(async noraise put/get/rotate/revoke_family → Result) | memstore(含 sweep/sweep_after) |
+| 吊销存储 | `RevocationStore`(async noraise revoked/revoke + 族吊销,带 expires_at) | memstore |
+| 认证信封 | `AuthProtocol`(extract(raw, typ) noraise → SignedPayload) | 核心 `TokenProtocol` |
 
 ## 编写一个 Signer / Verifier(以 Ed25519 为例)
 
@@ -112,8 +112,9 @@ pub impl @moongard.RefreshStore for CouchStore with fn revoke_family(
 }
 ```
 
-异步 + 错误约定:存储 trait 方法均为 async + `Result[_, StoreError]`;
-故障显式上抛,核心一律 fail-closed(不静默放行)。`put` 遇到已存在的 `jti`
+异步 + 错误约定:存储 trait 方法均为 async + `noraise` +
+`Result[_, StoreError]`;故障经 `Result` 显式上抛,核心一律 fail-closed
+(不静默放行);panic/abort 属进程级失败。`put` 遇到已存在的 `jti`
 必须返回 `StoreError::Conflict` 而非覆盖(核心在 `issue_session` 中映射为
 `IssueErr::Store`)。`RevocationStore` 的 `revoke/revoke_family` 带
 `expires_at` 墓碑期限,`revoked/family_revoked` 按 `now` 判定;两者应幂等,

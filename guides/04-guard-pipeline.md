@@ -45,7 +45,7 @@ let resp = door.run(now_ms(), access_token, req) // 泛型 TReq/TResp 任意
 - hooks 为 `noraise`,显式返回 `Result[_, HookError]`:resolve/dispatch/audit
   任一失败都 fail-closed(`GuardErr::Resolve/Dispatch/Audit`),不静默放行。
   预期失败必须放进 `Result`;panic/abort 属进程级失败,不会被包装成可恢复的
-  `HookError`。
+  `HookError`。`Guard::run` 与公开 async API 同为 `noraise`。
 - `Guard` 字段不透明:只能经 `Guard::new` 构造,外部不可篡改内部钩子/
   配置/协议槽。
 - 业务错误仍**不走** `GuardErr`——dispatch 的 `Resp` 可自行表达业务失败;
@@ -90,7 +90,9 @@ pub impl @moongard.AuthProtocol for PrefixProtocol with fn extract(
 Guard 与 `refresh(..., protocol=...)` 随即把 `SignedPayload` 送入核心固定链:
 `Verifier.verify(kid, payload, mac) → claims 解析 → iss/aud → 时间窗 →
 typ 校验`。协议不能跳过或提前认定 Claims;`extract(raw, typ)` 同时覆盖
-access 与 refresh。`Verifier` 本身仍是可信实现;恶意实现可以自行放行,
+access 与 refresh。`extract` 为 `noraise`:预期失败返回
+`Result[_, VerifyErr]`;panic/abort 属进程级失败,不转为 `GuardErr`。
+`Verifier` 本身仍是可信实现;恶意实现可以自行放行,
 框架不承诺阻止可信计算基主动作恶。
 
 注意:协议在**构造期钉死**,不做运行时协商(降级攻击面)。换信封不改变

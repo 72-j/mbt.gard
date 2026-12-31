@@ -38,9 +38,12 @@ MoonGard 仍处于 0.x 实验期，未经独立安全审计；生产部署请自
 - **吊销与存储故障**：`RevocationStore` 按 `jti` 与 `sid` 会话族拒绝；存储
   返回 `StoreError` 时认证/刷新 fail-closed，不静默放行。`put` 对已存在
   `jti` 返回 `Conflict` 而非覆盖。
-- **钩子失败**：`resolve`/`dispatch`/`audit` 钩子与 `DoorHandler` 回调为
-  `noraise`，预期失败经 `Result[_, HookError]` 显式返回并 fail-closed。
-  panic/abort 属进程级失败，不作为可恢复的 `HookError`；进程应告警并重启。
+- **钩子与扩展点失败**：`resolve`/`dispatch`/`audit` 钩子及 `DoorHandler`
+  回调为 `noraise`，预期失败经 `Result[_, HookError]` 显式返回；
+  `AuthProtocol::extract` 与 `RefreshStore`/`RevocationStore` 的 async 方法
+  同样为 `noraise`，预期失败分别经 `Result` 返回 `VerifyErr`/`StoreError`；
+  公开 async API 亦为 `noraise`，均 fail-closed。panic/abort 属进程级失败，
+  不作为可恢复的 `HookError`；进程应告警并重启。
 - **输入边界**：线形 token 设 16KiB 上限，在 base64 解码与 JSON 解析前拒绝；
   claims JSON 拒绝重复键、非整数/溢出数字与非法代理项。
 - **签发入口校验**：`issue`/`issue_with_sid`/`issue_session` 校验空

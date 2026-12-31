@@ -40,7 +40,7 @@ pub async fn refresh(
   token : String,
   next_jti : String,
   protocol? : &AuthProtocol,
-) -> Result[Refreshed, RefreshErr] {
+) -> Result[Refreshed, RefreshErr] noraise {
   let protocol : &AuthProtocol = match protocol {
     Some(p) => p
     None => TokenProtocol::new()

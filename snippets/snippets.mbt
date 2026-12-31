@@ -58,7 +58,7 @@ pub async fn snippet_session_flow(
   key : Bytes,
   store : &@moongard.RefreshStore,
   revocations : &@moongard.RevocationStore,
-) -> Result[Unit, @moongard.IssueErr] {
+) -> Result[Unit, @moongard.IssueErr] noraise {
   let config = @moongard.GuardConfig::make(
     issuer="demo-iss",
     audience="demo-app",
@@ -144,7 +144,7 @@ pub async fn snippet_guard_hooks(
   revocations : &@moongard.RevocationStore,
   now : Int64,
   token : String,
-) -> Result[String, @moongard.GuardErr] {
+) -> Result[String, @moongard.GuardErr] noraise {
   let door = @moongard.Guard::new(
     config~,
     verifier~,

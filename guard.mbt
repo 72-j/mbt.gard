@@ -43,7 +43,7 @@ pub(open) trait AuthProtocol {
   async fn extract(self : Self, raw : String, typ : TokenType) -> Result[
     SignedPayload,
     VerifyErr,
-  ]
+  ] noraise
 }
 
 ///|
@@ -158,7 +158,7 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
   now : Int64,
   token : String,
   req : TReq,
-) -> Result[TResp, GuardErr] {
+) -> Result[TResp, GuardErr] noraise {
   let verified = match self.protocol.extract(token, TokenType::Access) {
     Ok(signed) =>
       verify_signed_for(

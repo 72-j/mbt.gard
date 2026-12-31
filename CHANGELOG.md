@@ -46,6 +46,10 @@
   显式返回；panic/abort 属进程级失败，不转为 `HookError`；
   `GuardErr` 增 `Resolve/Dispatch/Audit(HookError)` 与 `Store(StoreError)`；
   任一钩子或审计失败即拒绝并短路。
+- **async 扩展点与公开 API 统一 noraise**：`AuthProtocol::extract`、
+  `RefreshStore`/`RevocationStore` 全部方法，以及 `issue_session`、`refresh`、
+  `refresh_session`、`revoke_session`、`Guard::run` 标为 `noraise`；预期失败
+  只经 `Result` 通道返回，panic/abort 属进程级失败，不再作为可恢复错误。
 - **quicktest 改 async 属性测试**：删除同步镜像 `rotate_local` 与 qcs 状态机
   生成件,改为直调真实 `@moongard.refresh` 与 async memstore 的守恒律属性
   测试(固定六幕 + 随机 60 例 + 四命令覆盖门);`moon.mod` 移除 quickcheck 依赖。

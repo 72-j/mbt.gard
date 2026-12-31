@@ -112,33 +112,33 @@ pub(open) trait RefreshStore {
   async fn put(Self, jti : String, record : RefreshRecord) -> Result[
     Unit,
     StoreError,
-  ]
-  async fn get(Self, jti : String) -> Result[RefreshRecord?, StoreError]
+  ] noraise
+  async fn get(Self, jti : String) -> Result[RefreshRecord?, StoreError] noraise
   async fn rotate(
     Self,
     old_jti : String,
     next_jti : String,
     issued_at : Int64,
     expires_at : Int64,
-  ) -> Result[RotateOutcome, StoreError]
-  async fn revoke_family(Self, family_id : String) -> Result[Unit, StoreError]
+  ) -> Result[RotateOutcome, StoreError] noraise
+  async fn revoke_family(Self, family_id : String) -> Result[Unit, StoreError] noraise
 }
 
 ///|
 /// 吊销表:access 即时吊销/会话族吊销面。墓碑按 `expires_at` 过期
-/// (由存储自身按 now 判定或清扫),所有方法 async + Result。
+/// (由存储自身按 now 判定或清扫),所有方法 async + Result + noraise。
 pub(open) trait RevocationStore {
-  async fn revoked(Self, jti : String, now : Int64) -> Result[Bool, StoreError]
+  async fn revoked(Self, jti : String, now : Int64) -> Result[Bool, StoreError] noraise
   async fn revoke(Self, jti : String, expires_at : Int64) -> Result[
     Unit,
     StoreError,
-  ]
+  ] noraise
   async fn family_revoked(Self, family_id : String, now : Int64) -> Result[
     Bool,
     StoreError,
-  ]
+  ] noraise
   async fn revoke_family(Self, family_id : String, expires_at : Int64) -> Result[
     Unit,
     StoreError,
-  ]
+  ] noraise
 }

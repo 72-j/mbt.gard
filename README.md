@@ -53,7 +53,8 @@ refresh token rotation(原子一次性换发 + 重用检测 + 令牌族撤销)�
 - **六个 trait 换挡位**:Signer、Verifier、Cipher、AuthProtocol、
   RefreshStore、RevocationStore——`AuthProtocol` 按 `TokenType` 只把凭据
   解包为待验 `SignedPayload`,access 与 refresh 均可换信封;核心仍固定执行
-  验签、claims、时间窗与 typ 校验。
+  验签、claims、时间窗与 typ 校验。`AuthProtocol::extract` 与两个存储 trait
+  的 async 方法均为 `noraise`,预期失败只走 `Result`。
 - **预制回调与运行时换装**:名单准入、回声派工、审计三形现成;
   `FlexDoor` 不透明字段 + `swap_*` 运行时替换,即时生效。
 
@@ -277,8 +278,9 @@ GuardErr    Verify(内含) · Revoked(含族吊销) · Unresolved(sub)
             · Audit(HookError)
 ```
 
-语义五条:核心面全 `Result`/`Option` 化,无 abort 无 trap;hooks 为
-`noraise`,预期失败只走 `Result`(panic/abort 属进程级失败);mac 校验前
+语义五条:核心面全 `Result`/`Option` 化,无 abort 无 trap;hooks、协议与
+存储扩展点及公开 async API 均为 `noraise`,预期失败只走 `Result`
+(panic/abort 属进程级失败);mac 校验前
 的错误不携带载荷,mac 后的错误携带 claims 供审计;拒绝一律无 oracle;
 存储/钩子/审计失败一律 fail-closed;`revoke_session` 尽力完成全部吊销并
 聚合错误,便于幂等重试。

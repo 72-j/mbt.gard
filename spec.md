@@ -27,7 +27,8 @@ Guardian 式认证管道框架。本卷 = 协议形态定谳 + 升级演进锚:�
 - 默认 bearer 校验序:版本/分段 → 解码 → `Verifier.verify(kid,payload,mac)`
   → 定型 → iss/aud → 时间窗(漂移界),拒绝短路带原因。开放 `AuthProtocol`
   只能按 `TokenType` 把外部凭据解包为 `SignedPayload`;核心随后固定执行同一
-  验签与 claims 链(D-G10),access 与 refresh 同走该口。
+  验签与 claims 链(D-G10),access 与 refresh 同走该口。`AuthProtocol::extract`
+  与存储 trait 方法均为 `noraise`,预期失败走 `Result`。
 
 不变式:外层信封可通过 `AuthProtocol` 换挡(JWT/COSE/二进制包装)，
 但最终必须交回核心认可的 `payload + mac`;claims JSON 与核心验证链固定。
@@ -83,9 +84,9 @@ adapter(D-G6 同构)——YAGNI,不预铺。
 |---|---|---|---|
 | 外信封格式 | bearer `v1.<kid>.<payload>.<mac>` | JWT / COSE / 二进制包装经 AuthProtocol `extract(raw, typ)` 解包(access/refresh 通用) | 仍交 SignedPayload;核心 claims 与验证链固定 |
 | 签名算法 | **已落:HMAC-SHA256 + Ed25519**(adapter/mooncry,RFC 4231 KAT 过 trait)+ AES-GCM Cipher;`Signer`/`Verifier` 拆分 + `KeyRingVerifier` | 后量子 ↔ 多钥环扩展 | `Signer`/`Verifier` trait 即接口 |
-| 存储 | G1 memstore 已落(族谱+吊销表+sweep_after,TTL 墓碑);`RefreshStore`/`RevocationStore` 全 async + `Result[_,StoreError]`,fail-closed;`put` 重复 jti 报 `Conflict` 不覆盖 | CouchDB / redis 以事务、Lua 或等价 CAS 实现同一线性化契约 | `RefreshStore`/`RevocationStore` trait |
+| 存储 | G1 memstore 已落(族谱+吊销表+sweep_after,TTL 墓碑);`RefreshStore`/`RevocationStore` 全 async + `noraise` + `Result[_,StoreError]`,fail-closed;`put` 重复 jti 报 `Conflict` 不覆盖 | CouchDB / redis 以事务、Lua 或等价 CAS 实现同一线性化契约 | `RefreshStore`/`RevocationStore` trait |
 | 会话 | `Claims.sid` 绑 family;`issue_session`/`revoke_session`(best-effort 聚合)/`refresh_session`(重放强制撤 access 族);Guard 吊销核支持按族 | 多会话管理扩展 | 低层 `refresh` 只撤 refresh 族;access 靠 `RevocationStore` 族墓碑 |
-| **管线** | **G2 runner 已落**(Guard[TSubj,TReq,TResp] 四段:verify→revocation→resolve→dispatch,段段审计;Guard/FlexDoor 字段不透明;hooks 为 `noraise` 且返回 `Result[_,HookError]` fail-closed) | 段增删/审计分流 | 段间纯值;AuthProtocol 只解包;核心固定验签与 claims;拒绝短路带原因 |
+| **管线** | **G2 runner 已落**(Guard[TSubj,TReq,TResp] 四段:verify→revocation→resolve→dispatch,段段审计;Guard/FlexDoor 字段不透明;hooks 为 `noraise` 且返回 `Result[_,HookError]` fail-closed;`Guard::run` 等公开 async API 同为 `noraise`) | 段增删/审计分流 | 段间纯值;AuthProtocol 只解包;核心固定验签与 claims;拒绝短路带原因 |
 | 信道 | **在位 PSK-CR(已通);备位 Noise IKpsk2(A2 评审上座)** | NK/KK/XX/签名挑战/TLS/ML-KEM 按需 | 信道永不在本仓;SessionKeys 唯一交换物 |
 | 口令拉伸 | 框架外 | `PasswordHasher` trait(触发才立) | 慢哈希不进校验路 |
 | hooks 异步色 | async fn 型零 import;hooks 为 `noraise` 且显式 `Result[_,HookError]` fail-closed(panic/abort 属进程级失败) | 段级错误策略扩展 | 核心零依赖 |
@@ -113,7 +114,7 @@ adapter(D-G6 同构)——YAGNI,不预铺。
 | D-G16 | 慢哈希律:PBKDF2/Argon2 永不进 token 校验路(校验高频,快是特性);合法落点全框架外——PSK 伸展(信道层)/口令存储(存储侧)/静态加密(消费方) |
 | D-G17 | 初级方言:Guard::new 全标签实参 + audit 可省(省略 = 吞流 no-op);泛型从内联钩子推断,免 turbofish |
 | D-G18 | style 廊:每目录 = 一家方言的活代码包(型 = 核心正门,方言 = 侧门);首录 style/handler——DoorHandler 三具名回调 + mount 接线 |
-| D-G19 | 会话认证信封位走 trait 非 enum:AuthProtocol + TokenProtocol 缺省，`extract(raw, typ)` + `protocol?` 可选举参；协议只交 SignedPayload，核心固定验签/claims/typ；构造期钉死禁在线协商 |
+| D-G19 | 会话认证信封位走 trait 非 enum:AuthProtocol + TokenProtocol 缺省，`extract(raw, typ)` noraise + `protocol?` 可选举参；协议只交 SignedPayload，核心固定验签/claims/typ；构造期钉死禁在线协商 |
 | D-G20 | 柔性规程四分法:部署期换算法 → trait;运行期换行为 → 回调(热换走 swap 形);部署期调数值 → 字段配置;安全语义/线形/封闭枚举 → 钉死并写明 |
 
 > 完整设计卷(含考据与评审底账)为内部工作卷,未随仓发布;本表为对外锚点。

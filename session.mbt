@@ -22,7 +22,7 @@ pub async fn issue_session(
   family_id : String,
   access_jti : String,
   refresh_jti : String,
-) -> Result[SessionIssued, IssueErr] {
+) -> Result[SessionIssued, IssueErr] noraise {
   let access = match
     issue_with_sid(
       config,
@@ -75,7 +75,7 @@ pub async fn revoke_session(
   family_id : String,
   access_jti : String,
   expires_at : Int64,
-) -> Result[Unit, Array[StoreError]] {
+) -> Result[Unit, Array[StoreError]] noraise {
   let errors : Array[StoreError] = []
   match store.revoke_family(family_id) {
     Ok(_) => ()
@@ -123,7 +123,7 @@ pub async fn refresh_session(
   token : String,
   next_jti : String,
   protocol? : &AuthProtocol,
-) -> Result[Refreshed, RefreshErr] {
+) -> Result[Refreshed, RefreshErr] noraise {
   match
     refresh(config, signer, verifier, store, now, token, next_jti, protocol?) {
     Ok(r) => Ok(r)
