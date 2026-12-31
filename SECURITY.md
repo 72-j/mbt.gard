@@ -53,9 +53,11 @@ MoonGard 仍处于 0.x 实验期，未经独立安全审计；生产部署请自
   claims JSON 拒绝重复键、非整数/溢出数字与非法代理项。
 - **标识与输入校验**：verify 统一按 `Malformed` 拒绝空 `sub`/`jti`（旧票与
   自定义协议同门）；`issue`/`issue_with_sid` 校验空标识并返回 `IssueErr`；
-  会话入口用独立 `SessionInputErr`/`SessionErr` 拒绝空 `sub`/`jti`/`family_id`
-  与 `access_jti == refresh_jti`（不伪装 `StoreError`）；`revoke_session`
-  完成全部三项吊销后聚合返回 `SessionErr::RevokeFailed`，便于幂等重试。
+  会话入口用独立 `SessionInputErr` 与拆分后的 `IssueSessionErr`/`RevokeSessionErr`
+  拒绝空 `sub`/`jti`/`family_id` 与 `access_jti == refresh_jti`（不伪装
+  `StoreError`）；`revoke_session` 完成全部三项吊销后聚合返回
+  `RevokeSessionErr::Failed`，便于幂等重试；`revoke_session_family` 只撤
+  refresh 族与对应 access 族墓碑，不伪造 access jti。
 
 ### 不在范围 / 消费方职责（信任边界）
 
@@ -63,14 +65,15 @@ MoonGard 仍处于 0.x 实验期，未经独立安全审计；生产部署请自
   本框架；token 应经既有安全信道承载。
 - **claims 机密性**：claims 载荷仅 base64url 明文编码（只保完整性、不加密），
   不要把敏感数据放进 claims。
-- **可信计算基实现**：`Signer`、`Verifier`、`Cipher`、`AuthProtocol`、
+- **可信计算基实现**：`Signer`、`Verifier`、`AuthProtocol`、
   `RefreshStore`、`RevocationStore` 的实现由消费方提供；有缺陷或恶意的实现
   可以自行放行或破坏原子性。框架承诺限定为默认协议不能跳过核心验证链。
 - **时间与熵**：`now`、`jti`、`family_id`、`next_jti` 均由消费方注入；真钟
   与 CSPRNG 是消费方责任。
-- **未接入的能力与边界**：`Cipher` / AES-GCM adapter 尚未接入认证与 refresh
-  主链；记录加密/rekey 归持久化适配器（带 `key_id`/`version` 封装），核心
-  不内置半套加密协议；慢哈希（PBKDF2/Argon2）按设计不进 token 校验路。
+- **未接入的能力与边界**：核心不提供加密/解密 trait 或占位类型，也未把加密
+  接入认证与 refresh 主链；记录加密/rekey 归持久化适配器（待真实适配器需求
+  再定型 `key_id`/`version` 封装）；慢哈希（PBKDF2/Argon2）按设计不进 token
+  校验路。
 - **密钥环边界**：`KeyRingVerifier` 是不可变快照；动态换钥由适配器原子替换
   引用，核心不引入可变密钥环或锁。
 - **拒绝服务与并发策略**：限流/资源耗尽不在范围；refresh 严格一次性消费，
@@ -90,7 +93,8 @@ MoonGard 仍处于 0.x 实验期，未经独立安全审计；生产部署请自
 2. **轮换相关凭据**：存储凭据、HMAC/Ed25519 私钥、PSK 等按影响面轮换；
    评估已泄露 token 的暴露范围。
 3. **吊销会话**：对受影响会话调用 `revoke_session`（撤 refresh 族 + 按族
-   吊销 access + 指定 jti）；必要时扩大吊销范围。
+   吊销 access + 指定 jti），或按 `family_id` 调用 `revoke_session_family`
+   （只撤 refresh 族与对应 access 族）；必要时扩大吊销范围。
 4. **审计与复盘**：检查审计日志与存储访问轨迹，评估是否存在二次泄露。
 5. **Git 历史清理只属卫生手段**：改写历史/强推不能收回已被克隆、fork、缓存
    或 CI 日志留存的旧密钥；必须以上述轮换为先决条件，再按需清理历史。

@@ -1,7 +1,7 @@
 # MoonGard Guides
 
 按手感选路:初级两篇走回调方言,半小时上一门;高级三篇下到 token 核与
-六换挡位。命令均可复制执行;代码块中带 `...` 的是接口轮廓,完整可编译
+五换挡位。命令均可复制执行;代码块中带 `...` 的是接口轮廓,完整可编译
 实况见 `snippets/`、测试与 `examples/`。
 
 > 当前指南对应 0.3.0 API；从 0.2.0 升级时，存储 trait async+Result、
@@ -21,7 +21,7 @@
 |---|---|
 | [03 · token 核与旋转](03-token-core.md) | 线形、issue/verify/verify_for、refresh 旋转与重放撤族、drift |
 | [04 · 四段管线与 Guard 全形](04-guard-pipeline.md) | 段语义、审计事件流、AuthProtocol 信封解包、泛型主体 |
-| [05 · 换挡位与 adapter](05-swap-points.md) | Signer/Verifier/Cipher/双 Store/Handshake 的 trait 设计与 adapter 编写 |
+| [05 · 换挡位与 adapter](05-swap-points.md) | Signer/Verifier/双 Store/Handshake 设计与存储协议 v1 一致性 |
 
 ## 示例廊对照(一键可跑)
 

@@ -5,6 +5,8 @@
 
 ## 0.3.0（2026-12-31）
 
+> 首次发布；v0.3.0 标签待验收后创建。
+
 ### Added
 
 - **SECURITY.md**：威胁模型（范围内外的信任边界）、支持版本、经 GitHub
@@ -28,23 +30,29 @@
   只持公钥的 `Ed25519Verifier`；HMAC 支持 `with_kid`。
 - **会话 sid 绑定**：`Claims` 增 `sid` 字段；新增 `issue_with_sid`、
   `issue_session`（双票+入账）、`revoke_session`（登出 best-effort 撤族，
-  错误聚合与可重试）、`refresh_session`（重放时强制撤 access 族）；Guard
+  错误聚合与可重试）、`revoke_session_family`（仅按 family 撤 refresh/access
+  族，不伪造 access jti）、`refresh_session`（重放时强制撤 access 族）；Guard
   吊销阶段同时查 jti 与 `sid` 族墓碑。
 - **签发入口 Result 化与入参校验**：`issue`/`issue_with_sid` 返回
   `Result[_, IssueErr]`；新增 `IssueErr { EmptySub, EmptyJti, EmptySid,
   TimeOverflow, Store(StoreError) }`，空 `sub`/`jti`/`sid` 与期限溢出显式拒；
   `MemRefreshStore::put` 对已存在 jti 返回新增的 `StoreError::Conflict`，
   不覆盖；`RefreshErr` 增 `Issue(IssueErr)` 与 `Input(SessionInputErr)`。
-- **会话输入独立错误与标识校验**：新增 `SessionInputErr { EmptySub,
-  EmptyJti, EmptyFamilyId, SameJti }` 与 `SessionErr { Input, TimeOverflow,
-  Store, RevokeFailed }`；`issue_session` 拒绝空 `sub`/`jti`/`family_id` 与
-  `access_jti == refresh_jti`，`revoke_session` 拒绝空 `family_id`/`access_jti`，
-  `refresh_session` 拒绝空 `next_jti`；不把调用方错误伪装为 `StoreError`。
-- **revoke_session 聚合错误**：改为返回 `Result[Unit, SessionErr]`，三项
+- **会话错误拆分与输入校验**：新增 `SessionInputErr { EmptySub, EmptyJti,
+  EmptyFamilyId, SameJti }`，并将会话入口错误拆为 `IssueSessionErr { Input,
+  TimeOverflow, Store }` 与 `RevokeSessionErr { Input, Failed }`；`issue_session`
+  拒绝空 `sub`/`jti`/`family_id` 与 `access_jti == refresh_jti`，
+  `revoke_session`/`revoke_session_family` 拒绝空 `family_id`（前者亦拒绝空
+  `access_jti`），`refresh_session` 拒绝空 `next_jti`；各入口只暴露自身可能
+  产生的错误，不把调用方错误伪装为 `StoreError`。
+- **revoke_session 聚合错误**：改为返回 `Result[Unit, RevokeSessionErr]`，三项
   吊销（refresh 撤族、access 按族、指定 jti）全部尝试后聚合为
-  `SessionErr::RevokeFailed(Array[StoreError])`，已成功部分保持生效，
+  `RevokeSessionErr::Failed(Array[StoreError])`，已成功部分保持生效，
   调用方可幂等重试；`RefreshErr` 增 `RevokeFailed(Array[StoreError])` 供
   `refresh_session` 上报撤族失败。
+- **移除 Cipher trait 与 AES-GCM 占位**：删除未使用的核心 `Cipher` trait 与
+  `adapter/mooncry` 的 AES-GCM 占位实现，核心与适配器不再以占位承诺加密能力；
+  记录加密/rekey 归持久化适配器。
 - **AuthProtocol 覆盖 refresh**：`extract_access(raw)` 改为
   `extract(raw, typ)`；`refresh(..., protocol?)` 支持自定义信封承载 refresh。
 - **Guard/FlexDoor 不透明与 hooks fail-closed**：两结构字段改私有；hooks
@@ -66,13 +74,19 @@
   `Result[GuardConfig, ConfigError]`，集中校验 issuer/audience 非空、TTL 为正、
   `allowed_drift_ms >= 0`；新增 `ConfigError`；移除运行期归一化兜底。
 - **公开面收敛**：`Claims`/`AuditEvent`/`GuardConfig` 改只读不透明并配稳定
-  访问器（字段私有）；`MemRefreshStore.table`、`MemRevocationStore.tomb/`
-  `families` 私有；存储协议对象 `RefreshRecord` 等保留公开并作为显式版本化
-  契约维护。
+  访问器（字段私有，字符串访问器稳定返回 `String`）；`MemRefreshStore.table`、
+  `MemRevocationStore.tomb/` `families` 私有；存储协议对象 `RefreshRecord`
+  等保留公开并作为**存储协议 v1** 契约维护。
+- **存储协议 v1 与一致性检查**：将 `RefreshStore`/`RevocationStore` 契约定名
+  为**存储协议 v1**（不向 `RefreshRecord`/`RotateOutcome` 塞 `protocol_version`；
+  字段不变式见 `spec.md`，适配器自有线格式单独带 `schema_version`）；新增
+  `conformance` 包提供 `check_refresh_store_v1` / `check_revocation_store_v1`，
+  仓库测试对 `MemRefreshStore`/`MemRevocationStore` 执行同一套一致性检查。
 - **0.x 边界定稿（G）**：`Mem*Store` 定位为单进程参考实现（非跨线程生产
   存储，内部字段私有，核心不引入锁）；记录加密与 rekey 归持久化适配器
-  （带 `key_id`/`version` 封装）；`KeyRingVerifier` 保持不可变快照，动态换钥
-  由适配器原子替换引用，核心不引入可变密钥环或半套加密协议。
+  （核心不提供加密 trait 或占位类型，待真实适配器需求再定型 `key_id`/`version`
+  封装）；`KeyRingVerifier` 保持不可变快照，动态换钥由适配器原子替换引用，
+  核心不引入可变密钥环或半套加密协议。
 - **元数据仓库地址统一**：`moon.mod` 的 `repository` 从 gitlink 改为
   GitHub `https://github.com/72-j/mbt.gard`，与 `SECURITY.md` 的 GitHub
   Security Advisories 报告入口及远端一致。
@@ -111,8 +125,7 @@
   verify 比较、sweep 清理与撤族期限饱和不回绕；非法 TTL/drift 由
   `GuardConfig::make` 在构造期拒绝。
 - **文档/CI**：修正安装命令与 RefreshErr 嵌套模式示例；CI 静态门补四示例
-  wasm 运行；adapter 测试补 RFC 4231 其余向量、AES-GCM 负向与 Ed25519/
-  KeyRing 覆盖。
+  wasm 运行；adapter 测试补 RFC 4231 其余向量与 Ed25519/KeyRing 覆盖。
 
 ## 0.2.0（2026-12-29）
 

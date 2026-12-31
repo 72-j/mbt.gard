@@ -1,6 +1,6 @@
 # 05 · 换挡位与 adapter 编写
 
-moongard 有六个 trait 换挡位。判据一条:**部署期换算法/实现 → trait;
+moongard 有五个 trait 换挡位。判据一条:**部署期换算法/实现 → trait;
 运行期换行为 → 回调;调数值 → 字段;安全语义 → 钉死**(柔性规程
 D-G20)。
 
@@ -8,7 +8,6 @@ D-G20)。
 |---|---|---|
 | 签名 | `Signer`(key_id/sign) | adapter/mooncry `HmacSha256Signer` / `Ed25519Signer` |
 | 验签 | `Verifier`(verify(kid, payload, mac)) | 同上 + 只持公钥的 `Ed25519Verifier`;`KeyRingVerifier` 多钥环 |
-| AEAD | `Cipher`(seal/open) | adapter/mooncry `AesGcmCipher` |
 | refresh 存储 | `RefreshStore`(async noraise put/get/rotate/revoke_family → Result) | memstore(单进程参考实现,含 sweep/sweep_after) |
 | 吊销存储 | `RevocationStore`(async noraise revoked/revoke + 族吊销,带 expires_at) | memstore(单进程参考实现) |
 | 认证信封 | `AuthProtocol`(extract(raw, typ) noraise → SignedPayload) | 核心 `TokenProtocol` |
@@ -52,29 +51,11 @@ pub impl @moongard.Verifier for MyEd25519Signer with fn verify(
   `@moongard.KeyRingVerifier` 即可并行宽限；它保持不可变快照，动态换钥由
   适配器原子替换整个 ring 引用，核心不提供可变密钥环或锁。
 
-## 编写一个 Cipher
+## 加密/rekey 边界
 
-```moonbit
-///|
-struct ChaChaCipher {
-  key : Bytes
-}
-
-///|
-pub impl @moongard.Cipher for ChaChaCipher with fn seal(
-  self, plaintext : Bytes, nonce : Bytes, aad : Bytes,
-) -> Bytes {
-  // ct ‖ tag 线形自定,open 对称撕开
-  ...
-}
-
-///|
-pub impl @moongard.Cipher for ChaChaCipher with fn open(
-  self, ciphertext : Bytes, nonce : Bytes, aad : Bytes,
-) -> Bytes? {
-  ... // 验签失败返回 None,不抛不 abort
-}
-```
+核心不提供加密/解密 trait 或占位类型，也不把加密接入认证/refresh 主链；
+记录加密与 rekey 归持久化适配器，后续有真实适配器与迁移案例后再定型带
+`key_id`/`version` 的封装。
 
 ## 编写一个存储(如 CouchDB 族谱)
 
@@ -117,18 +98,24 @@ pub impl @moongard.RefreshStore for CouchStore with fn revoke_family(
 `Result[_, StoreError]`;故障经 `Result` 显式上抛,核心一律 fail-closed
 (不静默放行);panic/abort 属进程级失败。`put` 遇到已存在的 `jti`
 必须返回 `StoreError::Conflict` 而非覆盖(核心在 `issue_session` 中映射为
-`SessionErr::Store`)。`RevocationStore` 的 `revoke/revoke_family` 带
+`IssueSessionErr::Store`)。`RevocationStore` 的 `revoke/revoke_family` 带
 `expires_at` 墓碑期限,`revoked/family_revoked` 按 `now` 判定;两者应幂等,
-`revoke_session` 会依次尝试三项吊销并聚合为 `SessionErr::RevokeFailed`,便于
+`revoke_session` 会依次尝试三项吊销并聚合为 `RevokeSessionErr::Failed`,便于
 调用方安全重试。多实例部署必须让 `rotate` 与 `revoke_family` 在同一线性化
 状态机上执行；否则不能宣称一次性旋转。
 
+本契约在 spec 中定名为 **存储协议 v1**（字段不变式以规范表为准；
+`conformance/check_refresh_store_v1` / `check_revocation_store_v1` 供任意
+适配器复用，仓库测试对 Mem*Store 执行）。适配器自有 Redis/CouchDB 线格式
+单独带 schema version，不向 `RefreshRecord` 塞版本字段。
+
 边界(G):`MemRefreshStore`/`MemRevocationStore` 是单进程参考实现(不是跨线程
-生产存储,内部字段私有,核心不引入锁);记录加密与 rekey 归持久化适配器,
-采用带 `key_id`/`version` 的封装;`KeyRingVerifier` 保持不可变快照,动态换钥
+生产存储,内部字段私有,核心不引入锁);记录加密与 rekey 归持久化适配器
+(核心不提供加密 trait 或占位类型,后续按真实适配器需求再定型带
+`key_id`/`version` 的封装);`KeyRingVerifier` 保持不可变快照,动态换钥
 由适配器原子替换引用,核心不引入可变密钥环或半套加密协议。
 
-## 信道位(外置，不属于上述六 trait)
+## 信道位(外置，不属于上述五 trait)
 
 独立位 `Handshake` 住 moonkcp `secchan`(PSK-CR 已通,Noise IKpsk2
 备位)。会话密钥以 `SessionKeys{key_c2s, key_s2c}` 为唯一交换物——
@@ -144,7 +131,7 @@ PBKDF2/Argon2 是口令拉伸器,**永不进 token 校验路**(校验高频,快�
 ## 换挡即换构造参数
 
 进入管线的换挡位由 `Guard` / `mount` 构造参数注入；refresh store 传给
-`refresh`，Cipher 由调用方在对应记录面使用:
+`refresh`；加密/rekey 由持久化适配器自理:
 
 ```moonbit
 let door = @moongard.Guard::new(

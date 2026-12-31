@@ -22,7 +22,8 @@ Guardian 式认证管道框架。本卷 = 协议形态定谳 + 升级演进锚:�
 - 线形 = `v1.<kid>.<payload>.<mac>` 四段无垫 base64url;payload 为定序 JSON
   claims(`sub/sid/iss/aud/iat/exp/typ/jti`),`kid` 为密钥标识。
 - 签发入口 `issue`/`issue_with_sid` 返回 `Result[_, IssueErr]`、`issue_session`
-  返回 `Result[_, SessionErr]`;统一校验空 `sub`/`jti`/`sid`/`family_id` 与
+  返回 `Result[_, IssueSessionErr]`、`revoke_session`/`revoke_session_family`
+  返回 `Result[_, RevokeSessionErr]`;统一校验空 `sub`/`jti`/`sid`/`family_id` 与
   `access_jti == refresh_jti`(独立 `SessionInputErr`,不伪装 `StoreError`);
   `verify` 对空 `sub`/`jti` 统一按 `Malformed` 拒;存储 `put` 对已存在 `jti`
   返回 `StoreError::Conflict`,不静默覆盖。
@@ -30,8 +31,9 @@ Guardian 式认证管道框架。本卷 = 协议形态定谳 + 升级演进锚:�
   issuer/audience 非空、TTL > 0、allowed_drift_ms >= 0;核心不做运行期归一化。
 - 时间算术:签发/换发做 checked 加法,不可表示返回 `TimeOverflow`;verify 的
   drift 比较、sweep_after 清理与撤族期限用饱和加法,溢出不回绕/不早删。
-- `Claims`/`AuditEvent` 为只读不透明值(稳定访问器读取);`GuardConfig` 只能
-  经校验构造;存储协议对象(`RefreshRecord` 等)作为显式版本化契约维护。
+- `Claims`/`AuditEvent` 为只读不透明值(稳定访问器读取,字符串访问器返回
+  `String`);`GuardConfig` 只能经校验构造;存储协议对象(`RefreshRecord` 等)
+  作为**存储协议 v1** 契约维护(版本号不进对象)。
 - 默认 bearer 校验序:版本/分段 → 解码 → `Verifier.verify(kid,payload,mac)`
   → 定型(含空 sub/jti 拒) → iss/aud → 时间窗(漂移界),拒绝短路带原因。开放 `AuthProtocol`
   只能按 `TokenType` 把外部凭据解包为 `SignedPayload`;核心随后固定执行同一
@@ -47,7 +49,7 @@ Guardian 式认证管道框架。本卷 = 协议形态定谳 + 升级演进锚:�
 签发与验签面拆分为 `Signer`(key_id/sign)与 `Verifier`(verify(kid,...));
 算法落 **HMAC-SHA256**(对称)或 **Ed25519**(非对称,可分发验签),实现住
 adapter/mooncry(D-G6)。现阶段出厂实现含 `HmacSha256Signer`、
-`Ed25519Signer`/`Ed25519Verifier`(纯验签器)与 AES-GCM Cipher;
+`Ed25519Signer`/`Ed25519Verifier`(纯验签器);核心不提供加密 trait 或占位类型;
 `KeyRingVerifier` 支持新旧 kid 并行宽限轮换,是不可变快照(动态换钥由适配器
 原子替换引用,核心不提供可变密钥环)。
 
@@ -123,16 +125,16 @@ adapter(D-G6 同构)——YAGNI,不预铺。
 | 维度 | 现状 | 升级形 | 不变式 |
 |---|---|---|---|
 | 外信封格式 | bearer `v1.<kid>.<payload>.<mac>` | JWT / COSE / 二进制包装经 AuthProtocol `extract(raw, typ)` 解包(access/refresh 通用) | 仍交 SignedPayload;核心 claims 与验证链固定 |
-| 签名算法 | **已落:HMAC-SHA256 + Ed25519**(adapter/mooncry,RFC 4231 KAT 过 trait)+ AES-GCM Cipher;`Signer`/`Verifier` 拆分 + `KeyRingVerifier` | 后量子 ↔ 多钥环扩展 | `Signer`/`Verifier` trait 即接口 |
-| 存储 | G1 memstore 已落(单进程参考实现,内部表私有;族谱+吊销表+sweep_after,TTL 墓碑);`RefreshStore`/`RevocationStore` 全 async + `noraise` + `Result[_,StoreError]`,fail-closed;`put` 重复 jti 报 `Conflict` 不覆盖 | CouchDB / redis 以事务、Lua 或等价 CAS 实现同一线性化契约;记录加密/rekey 归持久化适配器(带 key_id/version 封装) | `RefreshStore`/`RevocationStore` trait |
-| 会话 | `Claims.sid` 绑 family(Claims 只读不透明,访问器读取);`issue_session`/`revoke_session`(best-effort 聚合 `SessionErr::RevokeFailed`,独立 `SessionInputErr` 校验空标识)/`refresh_session`(重放强制撤 access 族);Guard 吊销核支持按族 | 多会话管理扩展 | 低层 `refresh` 只撤 refresh 族;access 靠 `RevocationStore` 族墓碑 |
+| 签名算法 | **已落:HMAC-SHA256 + Ed25519**(adapter/mooncry,RFC 4231 KAT 过 trait);`Signer`/`Verifier` 拆分 + `KeyRingVerifier` | 后量子 ↔ 多钥环扩展 | `Signer`/`Verifier` trait 即接口 |
+| 存储 | G1 memstore 已落(单进程参考实现,内部表私有;族谱+吊销表+sweep_after,TTL 墓碑);`RefreshStore`/`RevocationStore` 全 async + `noraise` + `Result[_,StoreError]`,fail-closed;`put` 重复 jti 报 `Conflict` 不覆盖;契约定名**存储协议 v1**(§六),`conformance` 包提供跨实现一致性检查 | CouchDB / redis 以事务、Lua 或等价 CAS 实现同一线性化契约;记录加密/rekey 归持久化适配器(核心不提供占位,待真实需求再定型 key_id/version 封装) | `RefreshStore`/`RevocationStore` trait(存储协议 v1) |
+| 会话 | `Claims.sid` 绑 family(Claims 只读不透明,访问器读取);`issue_session`(错误 `IssueSessionErr`)/`revoke_session`/`revoke_session_family`(best-effort 聚合 `RevokeSessionErr::Failed`,独立 `SessionInputErr` 校验空标识)/`refresh_session`(重放强制撤 access 族);Guard 吊销核支持按族 | 多会话管理扩展 | 低层 `refresh` 只撤 refresh 族;access 靠 `RevocationStore` 族墓碑 |
 | **管线** | **G2 runner 已落**(Guard[TSubj,TReq,TResp] 四段:verify→revocation→resolve→dispatch,段段审计;Guard/FlexDoor 字段不透明;hooks 为 `noraise` 且返回 `Result[_,HookError]` fail-closed;`Guard::run` 等公开 async API 同为 `noraise`;错误分支双失败返回 `GuardErr::AuditFailed(GuardDualErr{primary,audit})`) | 段增删/审计分流 | 段间纯值;AuthProtocol 只解包;核心固定验签与 claims;拒绝短路带原因 |
 | 信道 | **在位 PSK-CR(已通);备位 Noise IKpsk2(A2 评审上座)** | NK/KK/XX/签名挑战/TLS/ML-KEM 按需 | 信道永不在本仓;SessionKeys 唯一交换物 |
 | 口令拉伸 | 框架外 | `PasswordHasher` trait(触发才立) | 慢哈希不进校验路 |
 | hooks 异步色 | async fn 型零 import;hooks 为 `noraise` 且显式 `Result[_,HookError]` fail-closed(panic/abort 属进程级失败) | 段级错误策略扩展 | 核心零依赖 |
 | 会话认证协议 | **AuthProtocol trait 已落**(TokenProtocol 缺省;`extract(raw, typ)`;`protocol?` 可选举参;refresh 同口) | 自定义信封 = 新解码 impl | 协议不能直接产出 Claims;核心验证链与短路固定 |
 
-## 附录、设计决策表(D-G1~D-G23;公开版)
+## 附录、设计决策表(D-G1~D-G24;公开版)
 
 | # | 裁定 |
 |---|---|
@@ -141,7 +143,7 @@ adapter(D-G6 同构)——YAGNI,不预铺。
 | D-G3 | refresh 旋转由存储层单次原子 `rotate` 完成:旧票消费、重放撤 refresh family、后继碰撞与新记录入账不可拆分;`next_jti` 冲突零消费 |
 | D-G4 | 四段管线 verify→revocation→resolve→dispatch,段段审计,段间纯值,拒绝短路带原因 |
 | D-G5 | `GuardConfig::make` 构造期校验(issuer/audience 非空、TTL>0、allowed_drift_ms>=0)并返回 `Result[_, ConfigError]`;drift 默认 5000ms,无全局无环境变量 |
-| D-G6 | Signer/Verifier/Cipher trait 在核心,实现在 adapter/mooncry;核心不 import mooncry |
+| D-G6 | Signer/Verifier trait 在核心,实现在 adapter/mooncry;核心不 import mooncry;核心不提供加密 trait 或占位类型 |
 | D-G7 | 安全信道(PSK-CR / HKDF / GCM seq-IV / 滑窗)不进本框架,住 moonkcp secchan |
 | D-G8 | 文档律:moduledoc 即教程,示例内嵌可跑形 |
 | D-G9 | 模块名 moongard(MoonGard),Apache-2.0;受众 = 所有需要在 MoonBit 里做认证的服务作者 |
@@ -157,7 +159,8 @@ adapter(D-G6 同构)——YAGNI,不预铺。
 | D-G19 | 会话认证信封位走 trait 非 enum:AuthProtocol + TokenProtocol 缺省，`extract(raw, typ)` noraise + `protocol?` 可选举参；协议只交 SignedPayload，核心固定验签/claims/typ；构造期钉死禁在线协商 |
 | D-G20 | 柔性规程四分法:部署期换算法 → trait;运行期换行为 → 回调(热换走 swap 形);部署期调数值 → 字段配置;安全语义/线形/封闭枚举 → 钉死并写明 |
 | D-G21 | 时间算术:签发/换发期限 checked 加法,不可表示返回 `TimeOverflow`;verify 的 drift 比较、sweep_after 清理与撤族期限饱和加法,溢出不回绕/不提前删除 |
-| D-G22 | 标识不变量:verify 统一按 `Malformed` 拒绝空 sub/jti(旧票与自定义协议同门);会话入口用独立 `SessionInputErr`/`SessionErr` 校验空标识与同 jti,不伪装 `StoreError` |
-| D-G23 | 0.x 边界:Mem*Store 单进程参考实现(非跨线程生产存储,核心不引入锁);加密/rekey 归持久化适配器(带 key_id/version 封装);`KeyRingVerifier` 不可变快照、动态换钥由适配器原子替换;核心不引入可变密钥环或半套加密协议 |
+| D-G22 | 标识不变量:verify 统一按 `Malformed` 拒绝空 sub/jti(旧票与自定义协议同门);会话入口用独立 `SessionInputErr` 与拆分后的 `IssueSessionErr`/`RevokeSessionErr` 校验空标识与同 jti,不伪装 `StoreError` |
+| D-G23 | 0.x 边界:Mem*Store 单进程参考实现(非跨线程生产存储,核心不引入锁);加密/rekey 归持久化适配器(核心不提供加密 trait 或占位类型,待真实适配器需求再定型 key_id/version 封装);`KeyRingVerifier` 不可变快照、动态换钥由适配器原子替换;核心不引入可变密钥环或半套加密协议 |
+| D-G24 | 存储协议 v1:`RefreshStore`/`RevocationStore` 契约以 `spec.md` §六字段不变式与 `conformance` 包跨实现一致性检查钉住;版本号不进 `RefreshRecord`/`RotateOutcome`,适配器自有线格式单独带 `schema_version` |
 
 > 完整设计卷(含考据与评审底账)为内部工作卷,未随仓发布;本表为对外锚点。

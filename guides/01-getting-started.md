@@ -13,7 +13,7 @@ moon add thy1016/moongard@0.3.0
 ```moonbit
 import {
   "thy1016/moongard" @moongard,
-  "thy1016/moongard/adapter/mooncry" @mooncry, // HMAC/Ed25519/AES-GCM
+  "thy1016/moongard/adapter/mooncry" @mooncry, // HMAC/Ed25519
   "thy1016/moongard/memstore" @memstore,        // 内存账本
   "thy1016/moongard/style/handler" @handler,    // 回调方言
 }
@@ -55,7 +55,7 @@ let token = match @moongard.issue(
 ```
 
 `issue` / `issue_with_sid` 返回 `Result[_, IssueErr]`,空 `sub`/`jti`/`sid`
-与期限溢出显式拒;`issue_session` 返回 `Result[_, SessionErr]`(独立
+与期限溢出显式拒;`issue_session` 返回 `Result[_, IssueSessionErr]`(独立
 `SessionInputErr` 校验空标识与同 jti);`verify` 对空 `sub`/`jti` 按
 `Malformed` 拒。
 

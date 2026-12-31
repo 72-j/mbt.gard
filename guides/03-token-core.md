@@ -42,9 +42,9 @@ let r2 = @moongard.verify_for(config, signer, now, token, @moongard.TokenType::A
 async 函数(存储 trait 为 async + `Result`),并发正确性仍由 `rotate` 契约承载。
 签发入口 `issue`/`issue_with_sid` 校验空 `sub`/`jti`/`sid`、期限 checked 拒绝
 溢出并返回 `Result[_, IssueErr]`;`verify` 对空 `sub`/`jti` 按 `Malformed` 拒;
-`issue_session` 返回 `Result[_, SessionErr]`(独立 `SessionInputErr` 校验空标识与
-`access_jti == refresh_jti`,重复 refresh `jti` 经存储 `put` 返回
-`SessionErr::Store(StoreError::Conflict(_))`)。
+`issue_session` 返回 `Result[_, IssueSessionErr]`(独立 `SessionInputErr` 校验
+空标识与 `access_jti == refresh_jti`,重复 refresh `jti` 经存储 `put` 返回
+`IssueSessionErr::Store(StoreError::Conflict(_))`)。
 claims 固定八字段(`sub/sid/iss/aud/iat/exp/typ/jti`),只读不透明值经稳定
 访问器读取(`claims.sub()` 等),不内置 scopes/extra 扩展位。
 
@@ -125,7 +125,7 @@ match @moongard.refresh_session(
 ```
 
 登出/吊销用 `revoke_session`:要求 `family_id`/`access_jti` 非空(空标识返回
-`SessionErr::Input(SessionInputErr::...)`,不伪装 `StoreError`);三项吊销
+`RevokeSessionErr::Input(SessionInputErr::...)`,不伪装 `StoreError`);三项吊销
 best-effort 全部尝试后聚合错误,已成功部分保持生效,可用同一参数幂等重试:
 
 ```moonbit
@@ -133,9 +133,20 @@ match @moongard.revoke_session(
   store, revocations, family_id, access_jti, expires_at,
 ) {
   Ok(_) => ()
-  Err(@moongard.SessionErr::RevokeFailed(errors)) => // Array[StoreError]:按失败项重试
-  Err(@moongard.SessionErr::Input(_)) => // 空 family_id/access_jti
-  Err(e) => // 其他会话错误
+  Err(@moongard.RevokeSessionErr::Failed(errors)) => // Array[StoreError]:按失败项重试
+  Err(@moongard.RevokeSessionErr::Input(_)) => // 空 family_id/access_jti
+}
+```
+
+只按族登出(不需要具体 access jti)用 `revoke_session_family`:
+
+```moonbit
+match @moongard.revoke_session_family(
+  store, revocations, family_id, expires_at,
+) {
+  Ok(_) => ()
+  Err(@moongard.RevokeSessionErr::Failed(errors)) => // 聚合刷新/access 族失败
+  Err(@moongard.RevokeSessionErr::Input(_)) => // 空 family_id
 }
 ```
 
@@ -156,9 +167,11 @@ match @moongard.revoke_session(
 | `IssueErr::EmptySub / EmptyJti / EmptySid` | 签发入参含空 sub/jti/sid | 检查调用方注入值(issue/issue_with_sid) |
 | `IssueErr::TimeOverflow` | 签发期限 now+ttl 超出 Int64 | 检查注入的钟/TTL |
 | `IssueErr::Store(StoreError)` | 入账失败(如 jti 已存在 `Conflict`) | 换 jti 重试/查存储;不覆盖原记录 |
-| `SessionErr::Input(SessionInputErr)` | 会话入口空 sub/jti/family_id 或同 jti | 检查调用方会话参数 |
-| `SessionErr::Store(StoreError)` | issue_session 入账失败(含 `Conflict`) | 换 jti 重试/查存储 |
-| `SessionErr::RevokeFailed(errors)` | 三项吊销中部分失败(已成功项保留) | 用同一参数幂等重试 |
+| `IssueSessionErr::Input(SessionInputErr)` | issue_session 空 sub/jti/family_id 或同 jti | 检查调用方会话参数 |
+| `IssueSessionErr::TimeOverflow` | issue_session 期限溢出 | 检查注入的钟/TTL |
+| `IssueSessionErr::Store(StoreError)` | issue_session 入账失败(含 `Conflict`) | 换 jti 重试/查存储 |
+| `RevokeSessionErr::Input(SessionInputErr)` | revoke_session/family 空 family_id 或空 access_jti | 检查调用方标识 |
+| `RevokeSessionErr::Failed(errors)` | 吊销中部分失败(已成功项保留) | 用同一参数幂等重试 |
 | `RefreshErr::Store(StoreError)` | 存储后端故障 | fail-closed;可重试/告警,勿吞 |
 | `RefreshErr::Issue(IssueErr)` | 签发入参/后继 family_id 非法或期限溢出 | 检查注入的 jti/family/TTL |
 | `RefreshErr::Input(SessionInputErr)` | refresh_session 空 next_jti 等会话输入非法 | 检查调用方参数 |
