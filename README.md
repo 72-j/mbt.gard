@@ -23,7 +23,7 @@ refresh token rotation(原子一次性换发 + 重用检测 + 令牌族撤销)�
 线形 v1/kid 信封、会话 sid 绑定、AuthProtocol 覆盖 refresh、Guard 不透明化
 与 hooks fail-closed、时间算术溢出收口、会话输入错误与公开面收敛等
 破坏性重构；0.x 实验期,API 仍可能随反馈调整;未经
-独立安全审计。v0.3.0 标签待验收后创建。安全报告与威胁模型见
+独立安全审计。v0.3.0 是 0.3 系列首次发布。安全报告与威胁模型见
 [SECURITY.md](SECURITY.md)。设计决策表
 (D-G1~D-G24)见 [spec.md](spec.md);注册表页:
 [thy1016/moongard on mooncakes.io](https://mooncakes.io/docs/thy1016/moongard)。

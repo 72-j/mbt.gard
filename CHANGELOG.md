@@ -5,51 +5,50 @@
 
 ## 0.3.0（2026-12-31）
 
-> 首次发布；v0.3.0 标签待验收后创建。
-
 ### Added
 
 - **SECURITY.md**：威胁模型（范围内外的信任边界）、支持版本、经 GitHub
   Security Advisories 私下报告漏洞，以及密钥/凭据泄露处置——先轮换密钥并
   吊销会话，Git 历史清理不是补救前置条件。
+- **存储协议 v1 新增面**：新增 `StoreError::Backend`/`Conflict`、
+  `RevocationStore::family_revoked`、`MemRefreshStore::sweep_after`、
+  `MemRevocationStore::sweep`；新增 `conformance` 包与
+  `check_refresh_store_v1` / `check_revocation_store_v1`，以同一套契约检查
+  仓库内实现和第三方适配器。
+- **密钥轮换与 Ed25519 出厂实现**：新增 `KeyRingVerifier` 支持新旧钥并行
+  宽限期；`adapter/mooncry` 新增可导出公钥的 `Ed25519Signer`、
+  `Ed25519Verifier`，HMAC 支持 `with_kid`。
+- **会话与重放联动 API**：新增 `issue_with_sid`、`issue_session`、
+  `refresh_session`、`revoke_session` 与 `revoke_session_family`；
+  `refresh_session` 在重放分支强制撤销 refresh/access 族，
+  `revoke_session_family` 仅按 family 撤销两族而不要求伪造 access jti。
+- **结构化错误面**：新增 `ConfigError`、`SessionInputErr`、`IssueErr`、
+  `IssueSessionErr`、`RevokeSessionErr`、`GuardDualErr`，以及
+  `RefreshErr::Issue`/`Input`/`RevokeFailed`；调用方输入、时间溢出、存储失败
+  与部分吊销失败分别建模，撤销 `revoke_session` 的全部事项先尝试再聚合，
+  已成功部分保持生效并支持幂等重试。
 
-### Changed（破坏性）
+### Changed
 
 - **存储 trait 改 async + Result**：`RefreshStore`(put/get/rotate/revoke_family)
   与 `RevocationStore` 全部 async 且返回 `Result[_, StoreError]`；新增
   `StoreError::Backend(String)`；`RefreshErr`/`GuardErr` 增 `Store(StoreError)`
-  并一律 fail-closed。`RevocationStore::revoke/revoke_family` 带
-  `expires_at` 墓碑期限，新增 `family_revoked`；`MemRefreshStore::sweep_after(now, grace_ms)`
-  覆盖 drift 窗口，`MemRevocationStore::sweep` 清过期墓碑。
+  并一律 fail-closed。`RevocationStore::revoke`/`revoke_family` 改为携带
+  `expires_at` 墓碑期限；存储失败不再被解释为“不存在/未撤销”。
 - **Signer/Verifier 拆分与线形 v1/kid**：`Signer` 仅 `key_id/sign`，
   `Verifier` 仅 `verify(kid, payload, mac)`；线形改为
-  `v1.<kid>.<payload>.<mac>`；新增 `KeyRingVerifier` 支持新旧钥并行宽限；
-  `issue` 接受 `Signer`、校验接受 `Verifier`，`refresh` 需同时传二者；
+  `v1.<kid>.<payload>.<mac>`；`issue` 接受 `Signer`、校验接受 `Verifier`，
+  `refresh` 需同时传二者；
   `Guard`/`mount` 的 `signer~` 参数更名为 `verifier~`。
-- **Ed25519 出厂**：`adapter/mooncry` 新增 `Ed25519Signer`（可导出公钥）与
-  只持公钥的 `Ed25519Verifier`；HMAC 支持 `with_kid`。
-- **会话 sid 绑定**：`Claims` 增 `sid` 字段；新增 `issue_with_sid`、
-  `issue_session`（双票+入账）、`revoke_session`（登出 best-effort 撤族，
-  错误聚合与可重试）、`revoke_session_family`（仅按 family 撤 refresh/access
-  族，不伪造 access jti）、`refresh_session`（重放时强制撤 access 族）；Guard
-  吊销阶段同时查 jti 与 `sid` 族墓碑。
+- **会话 sid 绑定与撤销语义**：`Claims` 增 `sid` 字段，Guard 吊销阶段同时
+  查 jti 与 `sid` 族墓碑；`revoke_session` 返回聚合的
+  `RevokeSessionErr::Failed(Array[StoreError])`，`refresh_session` 重放时
+  不再仅撤 refresh 族。
 - **签发入口 Result 化与入参校验**：`issue`/`issue_with_sid` 返回
-  `Result[_, IssueErr]`；新增 `IssueErr { EmptySub, EmptyJti, EmptySid,
-  TimeOverflow, Store(StoreError) }`，空 `sub`/`jti`/`sid` 与期限溢出显式拒；
-  `MemRefreshStore::put` 对已存在 jti 返回新增的 `StoreError::Conflict`，
-  不覆盖；`RefreshErr` 增 `Issue(IssueErr)` 与 `Input(SessionInputErr)`。
-- **会话错误拆分与输入校验**：新增 `SessionInputErr { EmptySub, EmptyJti,
-  EmptyFamilyId, SameJti }`，并将会话入口错误拆为 `IssueSessionErr { Input,
-  TimeOverflow, Store }` 与 `RevokeSessionErr { Input, Failed }`；`issue_session`
-  拒绝空 `sub`/`jti`/`family_id` 与 `access_jti == refresh_jti`，
-  `revoke_session`/`revoke_session_family` 拒绝空 `family_id`（前者亦拒绝空
-  `access_jti`），`refresh_session` 拒绝空 `next_jti`；各入口只暴露自身可能
-  产生的错误，不把调用方错误伪装为 `StoreError`。
-- **revoke_session 聚合错误**：改为返回 `Result[Unit, RevokeSessionErr]`，三项
-  吊销（refresh 撤族、access 按族、指定 jti）全部尝试后聚合为
-  `RevokeSessionErr::Failed(Array[StoreError])`，已成功部分保持生效，
-  调用方可幂等重试；`RefreshErr` 增 `RevokeFailed(Array[StoreError])` 供
-  `refresh_session` 上报撤族失败。
+  `Result[_, IssueErr]`；空 `sub`/`jti`/`sid`、期限溢出与重复 jti 均显式
+  拒绝，`MemRefreshStore::put` 不再覆盖既有记录。所有会话入口拒绝空标识，
+  `issue_session` 另拒绝 `access_jti == refresh_jti`；`verify` 在 claims
+  解析后统一按 `Malformed` 拒绝空 `sub`/`jti`。
 - **移除 Cipher trait 与 AES-GCM 占位**：删除未使用的核心 `Cipher` trait 与
   `adapter/mooncry` 的 AES-GCM 占位实现，核心与适配器不再以占位承诺加密能力；
   记录加密/rekey 归持久化适配器。
@@ -60,8 +59,8 @@
   显式返回；panic/abort 属进程级失败，不转为 `HookError`；
   `GuardErr` 增 `Resolve/Dispatch/Audit(HookError)` 与 `Store(StoreError)`；
   任一钩子或审计失败即拒绝并短路。
-- **Guard 双失败结构化**：新增 `GuardDualErr { primary, audit }` 与
-  `GuardErr::AuditFailed(GuardDualErr)`；错误分支审计同时失败时不再以
+- **Guard 双失败结构化**：`GuardErr::AuditFailed(GuardDualErr)` 在错误分支
+  审计同时失败时不再以
   `Audit` 覆盖 Verify/Revoked/Store/Resolve/Dispatch 主因（成功路径审计失败
   仍为 `GuardErr::Audit`）。
 - **时间算术溢出收口**：`issue`/`refresh` 签发期限改用 checked 加法，
@@ -72,16 +71,14 @@
   `sub`/`jti`，旧票与自定义协议同走此门。
 - **GuardConfig 校验构造**：`GuardConfig::make` 返回
   `Result[GuardConfig, ConfigError]`，集中校验 issuer/audience 非空、TTL 为正、
-  `allowed_drift_ms >= 0`；新增 `ConfigError`；移除运行期归一化兜底。
+  `allowed_drift_ms >= 0`；移除运行期归一化兜底。
 - **公开面收敛**：`Claims`/`AuditEvent`/`GuardConfig` 改只读不透明并配稳定
   访问器（字段私有，字符串访问器稳定返回 `String`）；`MemRefreshStore.table`、
   `MemRevocationStore.tomb/` `families` 私有；存储协议对象 `RefreshRecord`
   等保留公开并作为**存储协议 v1** 契约维护。
-- **存储协议 v1 与一致性检查**：将 `RefreshStore`/`RevocationStore` 契约定名
-  为**存储协议 v1**（不向 `RefreshRecord`/`RotateOutcome` 塞 `protocol_version`；
-  字段不变式见 `spec.md`，适配器自有线格式单独带 `schema_version`）；新增
-  `conformance` 包提供 `check_refresh_store_v1` / `check_revocation_store_v1`，
-  仓库测试对 `MemRefreshStore`/`MemRevocationStore` 执行同一套一致性检查。
+- **存储协议 v1 契约定名**：`RefreshStore`/`RevocationStore` 的字段不变式见
+  `spec.md`；不向 `RefreshRecord`/`RotateOutcome` 塞 `protocol_version`，
+  适配器自有线格式单独带 `schema_version`。
 - **0.x 边界定稿（G）**：`Mem*Store` 定位为单进程参考实现（非跨线程生产
   存储，内部字段私有，核心不引入锁）；记录加密与 rekey 归持久化适配器
   （核心不提供加密 trait 或占位类型，待真实适配器需求再定型 `key_id`/`version`
@@ -100,7 +97,7 @@
 - **编码/解码热路径去分配**：`jstr` 与 base64url 编码改用 `StringView` 直接
   写入 `StringBuilder`，`jstr` 合并连续普通码元为单次视图写入；去掉逐字符
   `to_owned` 临时分配；`split_dot` 与 `b64url_decode` 改用 `StringView`
-  零拷贝；补 0..64 字节往返测试。
+  零拷贝；补 0..64 字节往返与确定性随机畸形 token 性质测试。
 
 ### Fixed
 

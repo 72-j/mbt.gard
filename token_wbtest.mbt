@@ -618,6 +618,43 @@ test "G0 随机性质:随机 claims 往返与首码元变异拒" {
 }
 
 ///|
+/// 确定性伪随机线形噪声:混入版本前缀、分隔点、base64url 字母、垫符、
+/// 空白及非法符号,覆盖解析器的段数/字母表/长度/编码拒绝路径。
+fn random_token_noise(seed : Int32, max_len : Int32) -> (String, Int32) {
+  let alphabet = "v1=._-+/AZaz09 \n\t\r"
+  let n = alphabet.length()
+  let mut s = seed
+  let len = s % (max_len + 1)
+  let sb = StringBuilder()
+  let mut i = 0
+  while i < len {
+    s = (s * 37 + 11) & 0x7FFF
+    let idx = s % n
+    sb.write(alphabet[idx:idx + 1])
+    i += 1
+  }
+  (sb.to_string(), s)
+}
+
+///|
+test "G0 随机畸形性质:确定性噪声永不被接受" {
+  let config = g0_config()
+  let signer = g0_signer()
+  let mut seed = 24680
+  let mut round = 0
+  while round < 256 {
+    let (noise, next) = random_token_noise(seed, 96)
+    seed = next
+    let candidate = if round % 2 == 0 { noise } else { "v1." + noise }
+    match verify(config, signer, 1000000L, candidate) {
+      Err(_) => ()
+      Ok(_) => abort("随机噪声不应构造出可接受 token")
+    }
+    round += 1
+  }
+}
+
+///|
 test "G0 版本/kid 边界:未知版本与空 kid 拒" {
   let config = g0_config()
   let signer = g0_signer()
