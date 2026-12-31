@@ -582,3 +582,27 @@ test "G0 随机性质:随机 claims 往返与首码元变异拒" {
     round += 1
   }
 }
+
+///|
+test "G0 版本/kid 边界:未知版本与空 kid 拒" {
+  let config = g0_config()
+  let signer = g0_signer()
+  let issued = issue(
+    config,
+    signer,
+    1000000L,
+    "alice",
+    TokenType::Access,
+    "jti-ver",
+  )
+  let parts = issued.token.split(".").collect()
+  let bad_ver = "v2." +
+    parts[1].to_owned() +
+    "." +
+    parts[2].to_owned() +
+    "." +
+    parts[3].to_owned()
+  assert_true(verify(config, signer, 1000000L, bad_ver) is Err(Malformed(_)))
+  let empty_kid = "v1.." + parts[2].to_owned() + "." + parts[3].to_owned()
+  assert_true(verify(config, signer, 1000000L, empty_kid) is Err(Malformed(_)))
+}
