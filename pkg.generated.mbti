@@ -116,6 +116,7 @@ pub(all) enum IssueErr {
   EmptySub
   EmptyJti
   EmptySid
+  TimeOverflow
   Store(StoreError)
 }
 pub fn IssueErr::equal(Self, Self) -> Bool

@@ -68,8 +68,11 @@ pub async fn refresh(
   if next_jti.is_empty() {
     return Err(RefreshErr::Issue(IssueErr::EmptyJti))
   }
-  let outcome = match
-    store.rotate(old.jti, next_jti, now, now + config.refresh_ttl_ms) {
+  let expires_at = match checked_add_i64(now, config.refresh_ttl_ms) {
+    Some(value) => value
+    None => return Err(RefreshErr::Issue(IssueErr::TimeOverflow))
+  }
+  let outcome = match store.rotate(old.jti, next_jti, now, expires_at) {
     Ok(outcome) => outcome
     Err(e) => return Err(RefreshErr::Store(e))
   }

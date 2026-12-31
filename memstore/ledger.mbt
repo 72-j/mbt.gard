@@ -1,5 +1,31 @@
-// ledger.mbt — 内存账本:refresh 族谱 + 吊销表(G1;测试与单机用,
+// ledger.mbt — 内存账本:refresh 族谱 + 吊销表(G1;测试与单机参考实现,
 // 生产存储按 trait 自带 CouchDB/redis 实现)
+
+///|
+const MEM_I64_MAX : Int64 = 9223372036854775807L
+
+///|
+const MEM_I64_MIN : Int64 = -9223372036854775807L - 1L
+
+///|
+/// 饱和加法:sweep 逾期阈值溢出时贴边,绝不回绕提前清理。
+fn mem_saturating_add_i64(a : Int64, b : Int64) -> Int64 {
+  if b > 0L {
+    if a > MEM_I64_MAX - b {
+      MEM_I64_MAX
+    } else {
+      a + b
+    }
+  } else if b < 0L {
+    if a < MEM_I64_MIN - b {
+      MEM_I64_MIN
+    } else {
+      a + b
+    }
+  } else {
+    a
+  }
+}
 
 ///|
 /// refresh 族谱内存实现:jti → 记录。进程内单点用,无并发保证。
@@ -121,7 +147,7 @@ pub fn MemRefreshStore::sweep_after(
   let grace = if grace_ms < 0L { 0L } else { grace_ms }
   let dead : Array[String] = []
   for jti, r in self.table {
-    if now > r.expires_at + grace {
+    if now > mem_saturating_add_i64(r.expires_at, grace) {
       dead.push(jti)
     }
   }

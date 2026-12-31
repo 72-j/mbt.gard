@@ -61,3 +61,38 @@ pub fn GuardConfig::make(
     refresh_ttl_ms,
   })
 }
+
+///|
+const I64_MAX : Int64 = 9223372036854775807L
+
+///|
+const I64_MIN : Int64 = -9223372036854775807L - 1L
+
+///|
+/// checked 加法:结果不可表示时返回 None(签发/换发拒绝溢出)。
+fn checked_add_i64(a : Int64, b : Int64) -> Int64? {
+  if b > 0L {
+    if a > I64_MAX - b {
+      None
+    } else {
+      Some(a + b)
+    }
+  } else if b < 0L {
+    if a < I64_MIN - b {
+      None
+    } else {
+      Some(a + b)
+    }
+  } else {
+    Some(a)
+  }
+}
+
+///|
+/// 饱和加法:比较/清理/撤族期限溢出时贴边不回绕。
+fn saturating_add_i64(a : Int64, b : Int64) -> Int64 {
+  match checked_add_i64(a, b) {
+    Some(value) => value
+    None => if b > 0L { I64_MAX } else { I64_MIN }
+  }
+}

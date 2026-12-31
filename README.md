@@ -317,7 +317,7 @@ refresh family(不绑定第二个存储)，access 的即时失效由
 ## 测试与验证
 
 ```bash
-moon test --target native        # 104 项测试
+moon test --target native        # 108 项测试
 ```
 
 覆盖 token 核线形/转义/整数边界、签发入参校验、旋转与账本、重复 jti 冲突、

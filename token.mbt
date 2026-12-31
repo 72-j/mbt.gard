@@ -47,6 +47,8 @@ pub(all) enum IssueErr {
   EmptyJti
   /// 会话族号 sid/family_id 为空。
   EmptySid
+  /// 签发期限 now+ttl 超出 Int64 可表示范围(拒绝溢出)。
+  TimeOverflow
   /// 入账/存储失败(含 `StoreError::Conflict`)。
   Store(StoreError)
 }
@@ -69,7 +71,7 @@ pub fn issue(
   if jti.is_empty() {
     return Err(IssueErr::EmptyJti)
   }
-  Ok(issue_impl(config, signer, now, sub, typ, jti, ""))
+  issue_impl(config, signer, now, sub, typ, jti, "")
 }
 
 ///|
@@ -93,7 +95,7 @@ pub fn issue_with_sid(
   if sid.is_empty() {
     return Err(IssueErr::EmptySid)
   }
-  Ok(issue_impl(config, signer, now, sub, typ, jti, sid))
+  issue_impl(config, signer, now, sub, typ, jti, sid)
 }
 
 ///|
@@ -105,10 +107,14 @@ fn issue_impl(
   typ : TokenType,
   jti : String,
   sid : String,
-) -> Issued {
+) -> Result[Issued, IssueErr] {
   let ttl = match typ {
     TokenType::Access => config.access_ttl_ms
     TokenType::Refresh => config.refresh_ttl_ms
+  }
+  let exp = match checked_add_i64(now, ttl) {
+    Some(value) => value
+    None => return Err(IssueErr::TimeOverflow)
   }
   let claims : Claims = {
     sub,
@@ -116,7 +122,7 @@ fn issue_impl(
     iss: config.issuer,
     aud: config.audience,
     iat: now,
-    exp: now + ttl,
+    exp,
     typ,
     jti,
   }
@@ -129,7 +135,7 @@ fn issue_impl(
     b64url_encode(payload) +
     "." +
     b64url_encode(mac)
-  { token: wire, claims, }
+  Ok({ token: wire, claims, })
 }
 
 ///|
@@ -206,10 +212,10 @@ fn verify_signed(
     return Err(VerifyErr::Expired(claims))
   }
   let drift = config.allowed_drift_ms
-  if now > claims.exp + drift {
+  if now > saturating_add_i64(claims.exp, drift) {
     return Err(VerifyErr::Expired(claims))
   }
-  if claims.iat > now + drift {
+  if claims.iat > saturating_add_i64(now, drift) {
     return Err(VerifyErr::NotYetValid(claims))
   }
   Ok(claims)

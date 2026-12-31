@@ -719,3 +719,44 @@ test "G0 签发入参校验:空 sub/jti/sid 返回 IssueErr" {
     Err(_) => abort("合法参数应签发成功")
   }
 }
+
+///|
+test "G0 签发拒绝溢出:now+ttl 不可表示返回 IssueErr::TimeOverflow" {
+  let config = g0_config()
+  let signer = g0_signer()
+  let near_max = 9223372036854775807L - 10L
+  assert_true(
+    issue(config, signer, near_max, "alice", TokenType::Access, "jti-ovf")
+    is Err(IssueErr::TimeOverflow),
+  )
+  assert_true(
+    issue_with_sid(
+      config,
+      signer,
+      near_max,
+      "alice",
+      TokenType::Access,
+      "jti-ovf",
+      "sid-ovf",
+    )
+    is Err(IssueErr::TimeOverflow),
+  )
+}
+
+///|
+test "G0 verify 时间比较饱和:exp+drift 溢出按 MAX 不误拒" {
+  let config = g0_config()
+  let signer = g0_signer()
+  let far : Claims = {
+    sub: "alice",
+    sid: "",
+    iss: "iss1",
+    aud: "aud1",
+    iat: 0L,
+    exp: 9223372036854775807L,
+    typ: TokenType::Access,
+    jti: "jti-sat",
+  }
+  let token = sign_claims_for_test(far)
+  assert_true(verify(config, signer, 9223372036854775807L, token) is Ok(_))
+}

@@ -793,3 +793,55 @@ async test "G1 已撤旧票优先于后继冲突:Revoked 零消费不碰占用�
   assert_false(taken.revoked)
   assert_false(taken.used)
 }
+
+///|
+async test "G1 换发拒绝溢出:now+refresh_ttl 不可表示返回 Issue(TimeOverflow)" {
+  let config = match
+    @moongard.GuardConfig::make(
+      issuer="iss1",
+      audience="aud1",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=9223372036854775807L,
+    ) {
+    Ok(config) => config
+    Err(_) => abort("overflow 配置应合法")
+  }
+  let store : &@moongard.RefreshStore = @memstore.MemRefreshStore::new()
+  let token = must_issue(
+    config,
+    g1_signer(),
+    0L,
+    "alice",
+    @moongard.TokenType::Refresh,
+    "jti-r-ovf",
+  )
+  match
+    @moongard.refresh(
+      config,
+      g1_signer(),
+      g1_signer(),
+      store,
+      9223372036854775807L - 10L,
+      token.token,
+      "jti-r-ovf2",
+    ) {
+    Err(@moongard.RefreshErr::Issue(@moongard.IssueErr::TimeOverflow)) => ()
+    _ => abort("换发期限溢出应 Issue(TimeOverflow)")
+  }
+}
+
+///|
+async test "G1 sweep_after 饱和:expires_at+grace 溢出时不提前清理" {
+  let mem = @memstore.MemRefreshStore::new()
+  let store : &@moongard.RefreshStore = mem
+  let record : @moongard.RefreshRecord = {
+    family_id: "fam-ovf",
+    sub: "alice",
+    issued_at: 0L,
+    expires_at: 9223372036854775807L - 5L,
+    used: false,
+    revoked: false,
+  }
+  must_put(store, "jti-sweep-ovf", record)
+  assert_eq(mem.sweep_after(9223372036854775807L, 100L), 0)
+}
