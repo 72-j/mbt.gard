@@ -270,8 +270,17 @@ fn jstr(s : String) -> String {
       sb.write("\u{FFFD}")
       i += 1
     } else {
-      sb.write(s[i:i + 1])
+      // 合并连续普通码元为一次视图写入,减少热路径逐字符调用
+      let start = i
       i += 1
+      while i < n {
+        let c = s[i].to_int()
+        if c == 34 || c == 92 || c < 32 || (c >= 0xD800 && c < 0xE000) {
+          break
+        }
+        i += 1
+      }
+      sb.write(s[start:i])
     }
   }
   sb.write("\"")

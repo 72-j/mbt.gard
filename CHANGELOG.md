@@ -32,8 +32,9 @@
   生成件,改为直调真实 `@moongard.refresh` 与 async memstore 的守恒律属性
   测试(固定六幕 + 随机 60 例 + 四命令覆盖门);`moon.mod` 移除 quickcheck 依赖。
 - **编码/解码热路径去分配**：`jstr` 与 base64url 编码改用 `StringView` 直接
-  写入 `StringBuilder`，去掉逐字符 `to_owned` 临时分配；`split_dot` 与
-  `b64url_decode` 改用 `StringView` 零拷贝；补 0..64 字节往返测试。
+  写入 `StringBuilder`，`jstr` 合并连续普通码元为单次视图写入；去掉逐字符
+  `to_owned` 临时分配；`split_dot` 与 `b64url_decode` 改用 `StringView`
+  零拷贝；补 0..64 字节往返测试。
 
 ### Fixed
 
