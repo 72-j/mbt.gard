@@ -34,6 +34,12 @@ let r2 = @moongard.verify_for(config, signer, now, token, @moongard.TokenType::A
 
 `verify` 系列接受 `&Verifier`(Hmac/Ed25519 实现同时可验签);`refresh` 为
 async 函数(存储 trait 为 async + `Result`),并发正确性仍由 `rotate` 契约承载。
+claims 固定八字段(`sub/sid/iss/aud/iat/exp/typ/jti`),不内置 scopes/extra
+扩展位;额外声明请在外层信封或业务层承载。
+
+严格一次性旋转:同一 refresh 票的并发刷新或响应丢失后原样重试会命中
+`used` → `Replayed` 并撤全族。客户端必须串行化刷新;需要幂等重试的消费方
+应在业务层按 `(old_jti, next_jti)` 做去重/结果回放。
 
 ## 时间窗与 drift
 
