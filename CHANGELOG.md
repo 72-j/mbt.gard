@@ -3,7 +3,7 @@
 本文件记录 MoonGard 的显著变更。格式参照 Keep a Changelog;
 版本遵循语义化版本(0.x 为实验期,API 仍可能随反馈调整)。
 
-## Unreleased
+## 0.3.2（2026-12-31）
 
 ### Fixed
 
