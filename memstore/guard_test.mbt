@@ -804,6 +804,8 @@ async test "G2 双失败:错误分支审计失败返回 AuditFailed 保留主因
     resolve=fn(name : String) -> Result[DUser?, @moongard.HookError] {
       if name == "resolve-fail" {
         Err(@moongard.HookError::Failed("resolve down"))
+      } else if name == "stranger" {
+        Ok(None)
       } else {
         Ok(Some({ name, }))
       }
@@ -879,6 +881,20 @@ async test "G2 双失败:错误分支审计失败返回 AuditFailed 保留主因
     Err(@moongard.GuardErr::AuditFailed(dual)) =>
       assert_true(dual.primary is @moongard.GuardErr::Dispatch(_))
     _ => abort("dispatch 失败+审计失败应为 AuditFailed")
+  }
+  // Unresolved + 审计失败
+  let stranger_token = must_issue(
+    g1_config(),
+    g1_signer(),
+    1000000L,
+    "stranger",
+    @moongard.TokenType::Access,
+    "jti-dual-unres",
+  )
+  match door.run(1000000L, stranger_token.token, "hi") {
+    Err(@moongard.GuardErr::AuditFailed(dual)) =>
+      assert_true(dual.primary is @moongard.GuardErr::Unresolved(_))
+    _ => abort("Unresolved+审计失败应为 AuditFailed")
   }
   // Store 错误 + 审计失败
   let failing_door = @moongard.Guard::new(
