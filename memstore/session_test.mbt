@@ -533,3 +533,38 @@ async test "session: refresh_session 透传自定义信封协议" {
     _ => abort("缺信封前缀应 Verify(Malformed)")
   }
 }
+
+///|
+async test "session: revoke_session access_jti 空串只按族吊销" {
+  let mem = @memstore.MemRefreshStore::new()
+  let store : &@moongard.RefreshStore = mem
+  let revocations = @memstore.MemRevocationStore::new()
+  let rev : &@moongard.RevocationStore = revocations
+  let issued = match
+    @moongard.issue_session(
+      g1_config(),
+      g1_signer(),
+      store,
+      1000000L,
+      "alice",
+      "fam-family-only",
+      "jti-a-family-only",
+      "jti-r-family-only",
+    ) {
+    Ok(s) => s
+    Err(_) => abort("issue_session 应成功")
+  }
+  match @moongard.revoke_session(store, rev, "fam-family-only", "", 1700000L) {
+    Ok(_) => ()
+    Err(_) => abort("仅按族吊销应成功")
+  }
+  match rev.family_revoked("fam-family-only", 1000000L) {
+    Ok(true) => ()
+    _ => abort("family 墓碑应已落")
+  }
+  let door = g2_guard(rev)
+  assert_true(
+    door.run(1000000L, issued.access.token, "hi")
+    is Err(@moongard.GuardErr::Revoked),
+  )
+}
