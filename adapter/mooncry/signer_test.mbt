@@ -150,6 +150,17 @@ test "G3 AES-GCM 过 Cipher trait:回环/撕尾拒/篡改拒" {
     }
   })
   assert_true(cipher.open(broken, nonce, aad) is None)
+  // 篡改 tag 末字节 → None(认证失败统一 None,无 oracle)
+  let n = envelope.length()
+  let broken_tag = Bytes::makei(n, fn(i) {
+    if i == n - 1 {
+      let flipped = envelope[i].to_int() ^ 1
+      flipped.to_byte()
+    } else {
+      envelope[i]
+    }
+  })
+  assert_true(cipher.open(broken_tag, nonce, aad) is None)
 }
 
 ///|
@@ -198,6 +209,19 @@ test "G3 Ed25519 adapter:签名/纯验签/错钥与错 kid 拒" {
     )
     is Ok(_),
   )
+  // 直接验签面:合法签名过,篡改签名首字节拒(无 oracle)
+  let payload = @utf8.encode("ed25519-payload")
+  let mac = signer.sign(payload)
+  assert_true(verifier.verify("ed25519", payload, mac))
+  let bad_mac = Bytes::makei(mac.length(), fn(i) {
+    if i == 0 {
+      let flipped = mac[i].to_int() ^ 1
+      flipped.to_byte()
+    } else {
+      mac[i]
+    }
+  })
+  assert_false(verifier.verify("ed25519", payload, bad_mac))
   let wrong_kid : &@moongard.Verifier = @mooncry.Ed25519Verifier::with_kid(
     signer.public_key(),
     "ed25519-old",
