@@ -673,3 +673,13 @@ async test "G1 换发校验:空 next_jti 先拒,空 family_id 后继拒" {
     _ => abort("空 family_id 后继应 Issue(EmptySid)")
   }
 }
+
+///|
+async test "G1 sweep_after 负宽限按 0 处理,sweep 为 0 宽限别名" {
+  let mem = @memstore.MemRefreshStore::new()
+  let store : &@moongard.RefreshStore = mem
+  let _ = login(store, "fam-neg", "jti-neg1")
+  assert_eq(mem.sweep_after(1600000L, -100L), 0)
+  assert_eq(mem.sweep(1600000L), 0)
+  assert_eq(mem.sweep(1600001L), 1)
+}
