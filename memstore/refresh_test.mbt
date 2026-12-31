@@ -455,3 +455,39 @@ test "G1 旋转核只走一次原子端口" {
   assert_eq(spy.puts, 0)
   assert_eq(spy.revokes, 0)
 }
+
+///|
+test "G1 rotate 拒绝分支契约:Missing/Revoked 返回观察记录且不写后继" {
+  let mem = @memstore.MemRefreshStore::new()
+  let store : &@moongard.RefreshStore = mem
+  match store.rotate("no-such", "next", 1000L, 2000L) {
+    Missing => ()
+    _ => abort("无记录应 Missing")
+  }
+  let issued = @moongard.issue(
+    g1_config(),
+    g1_signer(),
+    1000000L,
+    "alice",
+    @moongard.TokenType::Refresh,
+    "jti-rev-1",
+  )
+  let record : @moongard.RefreshRecord = {
+    family_id: "fam-r",
+    sub: "alice",
+    issued_at: 1000000L,
+    expires_at: 1600000L,
+    used: false,
+    revoked: true,
+  }
+  store.put("jti-rev-1", record)
+  let _ = issued
+  match store.rotate("jti-rev-1", "jti-rev-2", 1000001L, 1600001L) {
+    Revoked(observed) => {
+      assert_eq(observed, record)
+      assert_eq(store.get("jti-rev-1"), Some(record))
+      assert_true(store.get("jti-rev-2") is None)
+    }
+    _ => abort("应返回 Revoked 且携带观察到的旧记录")
+  }
+}

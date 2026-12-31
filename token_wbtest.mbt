@@ -494,3 +494,28 @@ test "G0 b64url 往返:0..64 字节各长度" {
     assert_eq(b64url_decode(b64url_encode(bytes)), Some(bytes))
   }
 }
+
+///|
+test "G0 线形边界:多点/垫符/空串/异钥全拒" {
+  let config = g0_config()
+  let signer = g0_signer()
+  let issued = issue(
+    config,
+    signer,
+    1000000L,
+    "alice",
+    TokenType::Access,
+    "jti-line",
+  )
+  assert_true(
+    verify(config, signer, 1000000L, issued.token + ".x") is Err(Malformed(_)),
+  )
+  assert_true(
+    verify(config, signer, 1000000L, issued.token + "=") is Err(Malformed(_)),
+  )
+  assert_true(verify(config, signer, 1000000L, "") is Err(Malformed(_)))
+  // 空载荷+空 mac 解包成功但验签必败
+  assert_true(verify(config, signer, 1000000L, ".") is Err(BadMac))
+  let other : ToySigner = { salt: 8, }
+  assert_true(verify(config, other, 1000000L, issued.token) is Err(BadMac))
+}

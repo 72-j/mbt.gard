@@ -212,7 +212,7 @@ Signer。未经独立安全审计——公网部署请配合信道层 PFS 并自
 ## 测试与验证
 
 ```bash
-moon test --target native        # 69 项测试
+moon test --target native        # 71 项测试
 ```
 
 覆盖 token 核线形边界、旋转与账本、四段管线、回调方言与换装;含
