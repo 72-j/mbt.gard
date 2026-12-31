@@ -80,6 +80,11 @@ match @moongard.refresh(config, signer, store, now, old_token, "jti-new") {
 登出/紧急下线同理:`store.revoke_family(family_id)` 一行走人。这里撤销的
 是 refresh family;access 票的即时失效仍由独立 `RevocationStore` 管理。
 
+> 账本清扫注意:memstore 的 `sweep(now)` 按 `now > expires_at` 清除。
+> 若 `allowed_drift_ms` 大于 0,应把 sweep 的 `now` 延后到
+> `expires_at + allowed_drift_ms` 之后,否则漂移窗内重放已用票会因记录
+> 缺失降级为 `UnknownToken`(不触发撤族)。
+
 ## 错误面(token 核)
 
 | 错误 | 含义 | 处置建议 |
