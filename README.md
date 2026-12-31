@@ -71,6 +71,7 @@ moon add thy1016/moongard@0.3.0
 ## 快速上手
 
 分步文档见 `guides/`:入门[五分钟上一门](guides/01-getting-started.md)、[门房回调](guides/02-handler-callbacks.md);进阶[token 核与旋转](guides/03-token-core.md)、[四段管线](guides/04-guard-pipeline.md)、[换挡位与 adapter](guides/05-swap-points.md)。
+完整可编译片段见 `snippets/snippets.mbt`。
 
 ### 签发与校验(token 核)
 

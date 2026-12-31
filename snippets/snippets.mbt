@@ -195,3 +195,41 @@ pub async fn snippet_refresh_session(
     config, signer, verifier, store, revocations, now, token, next_jti,
   )
 }
+
+///|
+/// 完整 GuardErr 分支处理示例:把各段拒因收敛为调用方字符串。
+pub async fn snippet_guard_error(
+  door : @moongard.Guard[String, String, String],
+  now : Int64,
+  token : String,
+  req : String,
+) -> Result[String, String] noraise {
+  match door.run(now, token, req) {
+    Ok(resp) => Ok(resp)
+    Err(@moongard.GuardErr::Verify(e)) => Err("verify: \{e.to_repr()}")
+    Err(@moongard.GuardErr::Revoked) => Err("revoked")
+    Err(@moongard.GuardErr::Unresolved(sub)) => Err("unresolved: \{sub}")
+    Err(@moongard.GuardErr::Store(e)) => Err("store: \{e.to_repr()}")
+    Err(@moongard.GuardErr::Resolve(e)) => Err("resolve: \{e.to_repr()}")
+    Err(@moongard.GuardErr::Dispatch(e)) => Err("dispatch: \{e.to_repr()}")
+    Err(@moongard.GuardErr::Audit(e)) => Err("audit: \{e.to_repr()}")
+  }
+}
+
+///|
+/// 撤销失败分支示例:revoke_session 聚合错误,返回失败项数供调用方重试。
+pub async fn snippet_revoke_session_failures(
+  store : &@moongard.RefreshStore,
+  revocations : &@moongard.RevocationStore,
+  family_id : String,
+  access_jti : String,
+  expires_at : Int64,
+) -> Int32 noraise {
+  match
+    @moongard.revoke_session(
+      store, revocations, family_id, access_jti, expires_at,
+    ) {
+    Ok(_) => 0
+    Err(errs) => errs.length()
+  }
+}
