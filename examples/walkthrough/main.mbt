@@ -16,31 +16,18 @@ async fn main {
   let store : &@moongard.RefreshStore = family_store
   let revocations : &@moongard.RevocationStore = @memstore.MemRevocationStore::new()
   println("== 1 登录:双 token 签发 ==")
-  let access = @moongard.issue(
-    config,
-    signer,
-    1000L,
-    "alice",
-    @moongard.TokenType::Access,
-    "jti-a",
-  )
-  let refresh = @moongard.issue(
-    config,
-    signer,
-    1000L,
-    "alice",
-    @moongard.TokenType::Refresh,
-    "jti-r1",
-  )
-  let record : @moongard.RefreshRecord = {
-    family_id: "fam-1",
-    sub: "alice",
-    issued_at: 1000L,
-    expires_at: refresh.claims.exp,
-    used: false,
-    revoked: false,
+  let session = match
+    @moongard.issue_session(
+      config, signer, store, 1000L, "alice", "fam-1", "jti-a", "jti-r1",
+    ) {
+    Ok(s) => s
+    Err(_) => {
+      println("登录签发失败(存储故障)")
+      return
+    }
   }
-  let _ = store.put("jti-r1", record)
+  let access = session.access
+  let refresh = session.refresh
   println("access  = \{access.token}")
   println("refresh = \{refresh.token}")
   println("")
