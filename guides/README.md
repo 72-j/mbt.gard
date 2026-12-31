@@ -26,7 +26,7 @@
 ## 示例廊对照(一键可跑)
 
 ```bash
-moon run examples/walkthrough          # 全链六幕(进阶形)
+moon run examples/walkthrough          # 全链六幕(进阶形,重放含 access 族撤销)
 moon run examples/session_lifecycle    # 会话一生五幕(token 核)
 moon run examples/handler_demo         # 回调方言三幕(初级)
 moon run examples/signer_swap          # 换 verify 算法三幕(换挡位)

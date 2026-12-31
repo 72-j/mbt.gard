@@ -1,5 +1,5 @@
-// main.mbt — moongard 全链演示:登录 → 四段门 → 换发旋转 → 重放撤族 →
-// 族谱尽戮 → 篡改拒。运行:cd moongard && moon run examples/walkthrough
+// main.mbt — moongard 全链演示:登录 → 四段门 → 换发旋转 → 重放撤族
+// (refresh + access)→ 族谱尽戮 → 篡改拒。运行:cd moongard && moon run examples/walkthrough
 // 时间与熵全是常量注入(D-G2:核心零时钟零随机;生产换真钟 + CSPRNG,
 // 见 README §4:慢哈希拉伸口令、CSPRNG 供 nonce/jti)。
 
@@ -62,11 +62,12 @@ async fn main {
   println("== 3 换发:旧票作废,新票入族 ==")
   let mut latest = refresh.token
   match
-    @moongard.refresh(
+    @moongard.refresh_session(
       config,
       signer,
       signer,
       store,
+      revocations,
       3000L,
       refresh.token,
       "jti-r2",
@@ -78,13 +79,14 @@ async fn main {
     Err(e) => println("换发失败 → \{e.to_repr()}")
   }
   println("")
-  println("== 4 重放:已用旧票再现 → 撤全族 ==")
+  println("== 4 重放:已用旧票再现 → 撤全族(含 access 族)==")
   match
-    @moongard.refresh(
+    @moongard.refresh_session(
       config,
       signer,
       signer,
       store,
+      revocations,
       4000L,
       refresh.token,
       "jti-r3",
@@ -94,10 +96,18 @@ async fn main {
     Err(e) => println("意外 → \{e.to_repr()}")
     Ok(_) => println("?!重放竟成功")
   }
+  match door.run(4000L, access.token, "读空间 doc2") {
+    Err(@moongard.GuardErr::Revoked) =>
+      println("  access 票也随族即时失效(重放强制撤 access 族)")
+    Err(e) => println("  access 意外拒 → \{e.to_repr()}")
+    Ok(_) => println("  ?!重放撤族后 access 还能进门")
+  }
   println("")
   println("== 5 族谱尽戮:换发来的新票也活不成 ==")
   match
-    @moongard.refresh(config, signer, signer, store, 5000L, latest, "jti-r4") {
+    @moongard.refresh_session(
+      config, signer, signer, store, revocations, 5000L, latest, "jti-r4",
+    ) {
     Err(@moongard.RefreshErr::Revoked(c)) =>
       println("新票 \{c.jti} 随族殉葬 → 回握手重登录")
     Err(e) => println("意外 → \{e.to_repr()}")
