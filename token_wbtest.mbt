@@ -519,3 +519,48 @@ test "G0 线形边界:多点/垫符/空串/异钥全拒" {
   let other : ToySigner = { salt: 8, }
   assert_true(verify(config, other, 1000000L, issued.token) is Err(BadMac))
 }
+
+///|
+/// 确定性伪随机文本(字符含引号/反斜杠/控制字符,专门喂 jstr)。
+fn random_text(seed : Int32, max_len : Int32) -> (String, Int32) {
+  let alphabet = "abZ0\"\\\n\t -_"
+  let n = alphabet.length()
+  let mut s = seed
+  let len = s % (max_len + 1)
+  let sb = StringBuilder()
+  let mut i = 0
+  while i < len {
+    s = (s * 37 + 11) & 0x7FFF
+    let idx = s % n
+    sb.write(alphabet[idx:idx + 1])
+    i += 1
+  }
+  (sb.to_string(), s)
+}
+
+///|
+test "G0 随机性质:随机 claims 往返与首码元变异拒" {
+  let config = g0_config()
+  let signer = g0_signer()
+  let mut seed = 4321
+  let mut round = 0
+  while round < 100 {
+    let (sub, s1) = random_text(seed, 24)
+    let (jti, s2) = random_text(s1, 24)
+    seed = s2
+    let typ = if seed % 2 == 0 { TokenType::Access } else { TokenType::Refresh }
+    let now = 1000000L + seed.to_int64() % 1000L
+    let issued = issue(config, signer, now, sub, typ, jti)
+    match verify(config, signer, now, issued.token) {
+      Ok(c) => assert_eq(c, issued.claims)
+      Err(_) => abort("随机 claims 往返应成功")
+    }
+    // 首码元翻转(JSON '{' 的 b64 首字符 'e'↔'f')必破 mac
+    let n = issued.token.length()
+    let head = issued.token[0:1].to_owned()
+    let flipped = if head == "e" { "f" } else { "e" }
+    let tampered = flipped + issued.token[1:n].to_owned()
+    assert_true(verify(config, signer, now, tampered) is Err(BadMac))
+    round += 1
+  }
+}

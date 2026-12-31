@@ -491,3 +491,29 @@ test "G1 rotate 拒绝分支契约:Missing/Revoked 返回观察记录且不写�
     _ => abort("应返回 Revoked 且携带观察到的旧记录")
   }
 }
+
+///|
+test "G1 换发门拒 access 票:Verify(WrongType)" {
+  let store : &@moongard.RefreshStore = @memstore.MemRefreshStore::new()
+  let access = @moongard.issue(
+    g1_config(),
+    g1_signer(),
+    1000000L,
+    "alice",
+    @moongard.TokenType::Access,
+    "jti-access-gate",
+  )
+  match
+    @moongard.refresh(
+      g1_config(),
+      g1_signer(),
+      store,
+      1000000L,
+      access.token,
+      "jti-next-gate",
+    ) {
+    Err(@moongard.RefreshErr::Verify(@moongard.VerifyErr::WrongType(_))) => ()
+    _ => abort("access 票不应通过 refresh 门")
+  }
+  assert_true(store.get("jti-next-gate") is None)
+}
