@@ -67,7 +67,7 @@ pub async fn snippet_session_flow(
   key : Bytes,
   store : &@moongard.RefreshStore,
   revocations : &@moongard.RevocationStore,
-) -> Result[Unit, @moongard.SessionErr] noraise {
+) -> Result[Unit, String] noraise {
   let config = demo_config()
   let signer = @mooncry.HmacSha256Signer::new(key)
   let session = match
@@ -75,7 +75,7 @@ pub async fn snippet_session_flow(
       config, signer, store, now, "alice", "fam-1", "jti-a1", "jti-r1",
     ) {
     Ok(s) => s
-    Err(e) => return Err(e)
+    Err(e) => return Err("issue_session: \{e.to_repr()}")
   }
   let _ = session.access
   match
@@ -87,7 +87,7 @@ pub async fn snippet_session_flow(
       now + 700000L,
     ) {
     Ok(_) => Ok(())
-    Err(e) => Err(e)
+    Err(e) => Err("revoke_session: \{e.to_repr()}")
   }
 }
 
@@ -233,7 +233,7 @@ pub async fn snippet_revoke_session_failures(
       store, revocations, family_id, access_jti, expires_at,
     ) {
     Ok(_) => 0
-    Err(@moongard.SessionErr::RevokeFailed(errs)) => errs.length()
+    Err(@moongard.RevokeSessionErr::Failed(errs)) => errs.length()
     Err(_) => 0
   }
 }
@@ -253,5 +253,18 @@ pub fn snippet_config_validation(
     access_ttl_ms~,
     refresh_ttl_ms~,
     allowed_drift_ms~,
+  )
+}
+
+///|
+/// 会话族登出示例:只撤 refresh 族与 access 族墓碑,不涉及具体 access jti。
+pub async fn snippet_revoke_session_family(
+  refresh_store : &@moongard.RefreshStore,
+  revocations : &@moongard.RevocationStore,
+  family_id : String,
+  expires_at : Int64,
+) -> Result[Unit, @moongard.RevokeSessionErr] noraise {
+  @moongard.revoke_session_family(
+    refresh_store, revocations, family_id, expires_at,
   )
 }

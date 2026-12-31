@@ -20,31 +20,40 @@ pub(all) enum SessionInputErr {
 }
 
 ///|
-/// 会话入口错误:独立输入错误、期限溢出或存储/聚合失败。
+/// `issue_session` 专属错误入口:调用方输入错误、期限溢出或入账失败
+/// (只暴露本入口确实可能产生的分支)。
 #derive(Eq, Debug)
-pub(all) enum SessionErr {
+pub(all) enum IssueSessionErr {
   Input(SessionInputErr)
   TimeOverflow
   Store(StoreError)
-  RevokeFailed(Array[StoreError])
 }
 
 ///|
-fn session_err_of_issue(e : IssueErr) -> SessionErr {
+/// `revoke_session` / `revoke_session_family` 专属错误入口:输入错误或
+/// 聚合的存储失败。
+#derive(Eq, Debug)
+pub(all) enum RevokeSessionErr {
+  Input(SessionInputErr)
+  Failed(Array[StoreError])
+}
+
+///|
+fn issue_session_err_of(e : IssueErr) -> IssueSessionErr {
   match e {
-    IssueErr::EmptySub => SessionErr::Input(SessionInputErr::EmptySub)
-    IssueErr::EmptyJti => SessionErr::Input(SessionInputErr::EmptyJti)
-    IssueErr::EmptySid => SessionErr::Input(SessionInputErr::EmptyFamilyId)
-    IssueErr::TimeOverflow => SessionErr::TimeOverflow
-    IssueErr::Store(store_err) => SessionErr::Store(store_err)
+    IssueErr::EmptySub => IssueSessionErr::Input(SessionInputErr::EmptySub)
+    IssueErr::EmptyJti => IssueSessionErr::Input(SessionInputErr::EmptyJti)
+    IssueErr::EmptySid => IssueSessionErr::Input(SessionInputErr::EmptyFamilyId)
+    IssueErr::TimeOverflow => IssueSessionErr::TimeOverflow
+    IssueErr::Store(store_err) => IssueSessionErr::Store(store_err)
   }
 }
 
 ///|
 /// 签发完整会话:access/refresh 均带 `sid = family_id`,refresh 记录入账。
 /// 统一拒绝空 sub/jti/family_id 与 access_jti == refresh_jti(独立
-/// `SessionInputErr`);期限溢出 `SessionErr::TimeOverflow`;存储故障走
-/// `SessionErr::Store`。
+/// `SessionInputErr`);期限溢出 `IssueSessionErr::TimeOverflow`;存储故障走
+/// `IssueSessionErr::Store`。
 pub async fn issue_session(
   config : GuardConfig,
   signer : &Signer,
@@ -54,18 +63,18 @@ pub async fn issue_session(
   family_id : String,
   access_jti : String,
   refresh_jti : String,
-) -> Result[SessionIssued, SessionErr] noraise {
+) -> Result[SessionIssued, IssueSessionErr] noraise {
   if sub.is_empty() {
-    return Err(SessionErr::Input(SessionInputErr::EmptySub))
+    return Err(IssueSessionErr::Input(SessionInputErr::EmptySub))
   }
   if family_id.is_empty() {
-    return Err(SessionErr::Input(SessionInputErr::EmptyFamilyId))
+    return Err(IssueSessionErr::Input(SessionInputErr::EmptyFamilyId))
   }
   if access_jti.is_empty() || refresh_jti.is_empty() {
-    return Err(SessionErr::Input(SessionInputErr::EmptyJti))
+    return Err(IssueSessionErr::Input(SessionInputErr::EmptyJti))
   }
   if access_jti == refresh_jti {
-    return Err(SessionErr::Input(SessionInputErr::SameJti))
+    return Err(IssueSessionErr::Input(SessionInputErr::SameJti))
   }
   let access = match
     issue_with_sid(
@@ -78,7 +87,7 @@ pub async fn issue_session(
       family_id,
     ) {
     Ok(t) => t
-    Err(e) => return Err(session_err_of_issue(e))
+    Err(e) => return Err(issue_session_err_of(e))
   }
   let refresh = match
     issue_with_sid(
@@ -91,7 +100,7 @@ pub async fn issue_session(
       family_id,
     ) {
     Ok(t) => t
-    Err(e) => return Err(session_err_of_issue(e))
+    Err(e) => return Err(issue_session_err_of(e))
   }
   let record : RefreshRecord = {
     family_id,
@@ -103,7 +112,7 @@ pub async fn issue_session(
   }
   match store.put(refresh_jti, record) {
     Ok(_) => Ok({ access, refresh, family_id, })
-    Err(e) => Err(SessionErr::Store(e))
+    Err(e) => Err(IssueSessionErr::Store(e))
   }
 }
 
@@ -127,23 +136,47 @@ async fn revoke_family_tombstones(
 }
 
 ///|
+/// 公开的会话族登出:只撤 refresh 族与对应 access 族墓碑(按 `sid`),不涉及
+/// 具体 access jti;空 family_id 返回 `RevokeSessionErr::Input`。两项都会
+/// 尝试执行,失败聚合为 `RevokeSessionErr::Failed`,已成功部分保持生效,
+/// 可用同一参数幂等重试。
+pub async fn revoke_session_family(
+  refresh_store : &RefreshStore,
+  revocations : &RevocationStore,
+  family_id : String,
+  expires_at : Int64,
+) -> Result[Unit, RevokeSessionErr] noraise {
+  if family_id.is_empty() {
+    return Err(RevokeSessionErr::Input(SessionInputErr::EmptyFamilyId))
+  }
+  let errors = revoke_family_tombstones(
+    refresh_store, revocations, family_id, expires_at,
+  )
+  if errors.is_empty() {
+    Ok(())
+  } else {
+    Err(RevokeSessionErr::Failed(errors))
+  }
+}
+
+///|
 /// 登出/会话吊销助手(best-effort):撤 refresh 族 + 吊销会话族 access
 /// (按 sid)+ 吊销指定 access jti。统一拒绝空 family_id/access_jti(独立
-/// `SessionInputErr`);三项都会尝试执行,存储错误聚合成 `RevokeFailed`;
-/// 已成功的部分保持生效,调用方可用同一参数安全重试(各存储操作幂等)。
-/// `expires_at` 应覆盖 refresh/access 的最晚过期时刻。
+/// `SessionInputErr`);三项都会尝试执行,存储错误聚合成
+/// `RevokeSessionErr::Failed`;已成功的部分保持生效,调用方可用同一参数安全
+/// 重试(各存储操作幂等)。`expires_at` 应覆盖 refresh/access 的最晚过期时刻。
 pub async fn revoke_session(
   store : &RefreshStore,
   revocations : &RevocationStore,
   family_id : String,
   access_jti : String,
   expires_at : Int64,
-) -> Result[Unit, SessionErr] noraise {
+) -> Result[Unit, RevokeSessionErr] noraise {
   if family_id.is_empty() {
-    return Err(SessionErr::Input(SessionInputErr::EmptyFamilyId))
+    return Err(RevokeSessionErr::Input(SessionInputErr::EmptyFamilyId))
   }
   if access_jti.is_empty() {
-    return Err(SessionErr::Input(SessionInputErr::EmptyJti))
+    return Err(RevokeSessionErr::Input(SessionInputErr::EmptyJti))
   }
   let errors = revoke_family_tombstones(
     store, revocations, family_id, expires_at,
@@ -155,7 +188,7 @@ pub async fn revoke_session(
   if errors.is_empty() {
     Ok(())
   } else {
-    Err(SessionErr::RevokeFailed(errors))
+    Err(RevokeSessionErr::Failed(errors))
   }
 }
 

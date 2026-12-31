@@ -104,7 +104,13 @@ pub extend SessionInputErr with Eq::{not_equal, equal}
 pub extend SessionInputErr with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-pub extend SessionErr with Eq::{not_equal, equal}
+pub extend IssueSessionErr with Eq::{not_equal, equal}
 
 ///|
-pub extend SessionErr with @moonbitlang/core/debug.Debug::{to_repr}
+pub extend IssueSessionErr with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+pub extend RevokeSessionErr with Eq::{not_equal, equal}
+
+///|
+pub extend RevokeSessionErr with @moonbitlang/core/debug.Debug::{to_repr}

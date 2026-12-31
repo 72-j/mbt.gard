@@ -214,7 +214,9 @@ async test "session: issue_session 校验空 sub/family/jti 与同 jti" {
       "jti-a",
       "jti-r",
     )
-    is Err(@moongard.SessionErr::Input(@moongard.SessionInputErr::EmptySub)),
+    is Err(
+      @moongard.IssueSessionErr::Input(@moongard.SessionInputErr::EmptySub),
+    ),
   )
   assert_true(
     @moongard.issue_session(
@@ -228,7 +230,7 @@ async test "session: issue_session 校验空 sub/family/jti 与同 jti" {
       "jti-r",
     )
     is Err(
-      @moongard.SessionErr::Input(@moongard.SessionInputErr::EmptyFamilyId),
+      @moongard.IssueSessionErr::Input(@moongard.SessionInputErr::EmptyFamilyId),
     ),
   )
   assert_true(
@@ -242,7 +244,9 @@ async test "session: issue_session 校验空 sub/family/jti 与同 jti" {
       "",
       "jti-r",
     )
-    is Err(@moongard.SessionErr::Input(@moongard.SessionInputErr::EmptyJti)),
+    is Err(
+      @moongard.IssueSessionErr::Input(@moongard.SessionInputErr::EmptyJti),
+    ),
   )
   assert_true(
     @moongard.issue_session(
@@ -255,7 +259,9 @@ async test "session: issue_session 校验空 sub/family/jti 与同 jti" {
       "jti-a",
       "",
     )
-    is Err(@moongard.SessionErr::Input(@moongard.SessionInputErr::EmptyJti)),
+    is Err(
+      @moongard.IssueSessionErr::Input(@moongard.SessionInputErr::EmptyJti),
+    ),
   )
   assert_true(
     @moongard.issue_session(
@@ -268,7 +274,7 @@ async test "session: issue_session 校验空 sub/family/jti 与同 jti" {
       "jti-same",
       "jti-same",
     )
-    is Err(@moongard.SessionErr::Input(@moongard.SessionInputErr::SameJti)),
+    is Err(@moongard.IssueSessionErr::Input(@moongard.SessionInputErr::SameJti)),
   )
   match store.get("jti-r") {
     Ok(None) => ()
@@ -311,7 +317,8 @@ async test "session: put/issue_session 重复 jti 显式 Conflict 且不覆盖" 
       "jti-a-new",
       "jti-dup-r",
     ) {
-    Err(@moongard.SessionErr::Store(@moongard.StoreError::Conflict(_))) => ()
+    Err(@moongard.IssueSessionErr::Store(@moongard.StoreError::Conflict(_))) =>
+      ()
     _ => abort("issue_session 重复 refresh jti 应 Store(Conflict)")
   }
 }
@@ -572,12 +579,16 @@ async test "session: revoke_session 拒绝空 family_id/access_jti" {
     Err(_) => abort("issue_session 应成功")
   }
   match @moongard.revoke_session(store, rev, "", "jti-a-input", 1700000L) {
-    Err(@moongard.SessionErr::Input(@moongard.SessionInputErr::EmptyFamilyId)) =>
-      ()
+    Err(
+      @moongard.RevokeSessionErr::Input(
+        @moongard.SessionInputErr::EmptyFamilyId,
+      ),
+    ) => ()
     _ => abort("空 family_id 应 SessionInputErr::EmptyFamilyId")
   }
   match @moongard.revoke_session(store, rev, "fam-input", "", 1700000L) {
-    Err(@moongard.SessionErr::Input(@moongard.SessionInputErr::EmptyJti)) => ()
+    Err(@moongard.RevokeSessionErr::Input(@moongard.SessionInputErr::EmptyJti)) =>
+      ()
     _ => abort("空 access_jti 应 SessionInputErr::EmptyJti")
   }
   match rev.family_revoked("fam-input", 1000000L) {
@@ -665,7 +676,7 @@ async test "session: issue_session 期限溢出返回 TimeOverflow" {
       "jti-a-of1",
       "jti-r-of1",
     )
-    is Err(@moongard.SessionErr::TimeOverflow),
+    is Err(@moongard.IssueSessionErr::TimeOverflow),
   )
   let refresh_overflow = match
     @moongard.GuardConfig::make(
@@ -688,7 +699,7 @@ async test "session: issue_session 期限溢出返回 TimeOverflow" {
       "jti-a-of2",
       "jti-r-of2",
     )
-    is Err(@moongard.SessionErr::TimeOverflow),
+    is Err(@moongard.IssueSessionErr::TimeOverflow),
   )
   match store.get("jti-r-of1") {
     Ok(None) => ()
@@ -747,4 +758,89 @@ async test "memstore 吊销表:重写延长 TTL/幂等重入与同轮 sweep" {
   }
   assert_eq(mem.sweep(5001L), 1)
   assert_eq(mem.sweep(6001L), 1)
+}
+
+///|
+async test "session: revoke_session_family 只撤 refresh/access 族" {
+  let mem = @memstore.MemRefreshStore::new()
+  let store : &@moongard.RefreshStore = mem
+  let revocations = @memstore.MemRevocationStore::new()
+  let rev : &@moongard.RevocationStore = revocations
+  let issued = match
+    @moongard.issue_session(
+      g1_config(),
+      g1_signer(),
+      store,
+      1000000L,
+      "alice",
+      "fam-only",
+      "jti-a-only",
+      "jti-r-only",
+    ) {
+    Ok(s) => s
+    Err(_) => abort("issue_session 应成功")
+  }
+  match @moongard.revoke_session_family(store, rev, "fam-only", 1700000L) {
+    Ok(_) => ()
+    Err(_) => abort("family-only 吊销应成功")
+  }
+  match rev.family_revoked("fam-only", 1000000L) {
+    Ok(true) => ()
+    _ => abort("access 族墓碑应已落")
+  }
+  let door = g2_guard(rev)
+  assert_true(
+    door.run(1000000L, issued.access.token, "hi")
+    is Err(@moongard.GuardErr::Revoked),
+  )
+  match
+    @moongard.refresh(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      1000000L,
+      issued.refresh.token,
+      "jti-r-only-next",
+    ) {
+    Err(@moongard.RefreshErr::Revoked(_)) => ()
+    _ => abort("refresh 族应已撤")
+  }
+  match @moongard.revoke_session_family(store, rev, "", 1700000L) {
+    Err(
+      @moongard.RevokeSessionErr::Input(
+        @moongard.SessionInputErr::EmptyFamilyId,
+      ),
+    ) => ()
+    _ => abort("空 family_id 应 RevokeSessionErr::Input")
+  }
+}
+
+///|
+async test "session: revoke_session_family 聚合存储失败" {
+  let mem = @memstore.MemRefreshStore::new()
+  let store : &@moongard.RefreshStore = mem
+  let issued = login(store, "fam-only-fail", "jti-only-fail-r")
+  let partial = PartialRevocationStore::new(true, false)
+  let rev : &@moongard.RevocationStore = partial
+  match @moongard.revoke_session_family(store, rev, "fam-only-fail", 1700000L) {
+    Err(@moongard.RevokeSessionErr::Failed(errs)) => {
+      assert_eq(errs.length(), 1)
+      assert_true(errs[0] is @moongard.StoreError::Backend(_))
+    }
+    _ => abort("按族吊销部分失败应 Failed")
+  }
+  match
+    @moongard.refresh(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      1000001L,
+      issued.token,
+      "jti-only-fail-r2",
+    ) {
+    Err(@moongard.RefreshErr::Revoked(_)) => ()
+    _ => abort("refresh 撤族应已生效")
+  }
 }

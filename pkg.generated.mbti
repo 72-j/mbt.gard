@@ -8,7 +8,7 @@ import {
 // Values
 pub fn issue(GuardConfig, &Signer, Int64, String, TokenType, String) -> Result[Issued, IssueErr]
 
-pub async fn issue_session(GuardConfig, &Signer, &RefreshStore, Int64, String, String, String, String) -> Result[SessionIssued, SessionErr] noraise
+pub async fn issue_session(GuardConfig, &Signer, &RefreshStore, Int64, String, String, String, String) -> Result[SessionIssued, IssueSessionErr] noraise
 
 pub fn issue_with_sid(GuardConfig, &Signer, Int64, String, TokenType, String, String) -> Result[Issued, IssueErr]
 
@@ -16,7 +16,9 @@ pub async fn refresh(GuardConfig, &Signer, &Verifier, &RefreshStore, Int64, Stri
 
 pub async fn refresh_session(GuardConfig, &Signer, &Verifier, &RefreshStore, &RevocationStore, Int64, String, String, protocol? : &AuthProtocol) -> Result[Refreshed, RefreshErr] noraise
 
-pub async fn revoke_session(&RefreshStore, &RevocationStore, String, String, Int64) -> Result[Unit, SessionErr] noraise
+pub async fn revoke_session(&RefreshStore, &RevocationStore, String, String, Int64) -> Result[Unit, RevokeSessionErr] noraise
+
+pub async fn revoke_session_family(&RefreshStore, &RevocationStore, String, Int64) -> Result[Unit, RevokeSessionErr] noraise
 
 pub fn verify(GuardConfig, &Verifier, Int64, String) -> Result[Claims, VerifyErr]
 
@@ -131,6 +133,16 @@ pub fn IssueErr::not_equal(Self, Self) -> Bool
 pub fn IssueErr::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
+pub(all) enum IssueSessionErr {
+  Input(SessionInputErr)
+  TimeOverflow
+  Store(StoreError)
+}
+pub fn IssueSessionErr::equal(Self, Self) -> Bool
+pub fn IssueSessionErr::not_equal(Self, Self) -> Bool
+pub fn IssueSessionErr::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Issued {
   token : String
   claims : Claims
@@ -186,6 +198,15 @@ pub fn Refreshed::not_equal(Self, Self) -> Bool
 pub fn Refreshed::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
+pub(all) enum RevokeSessionErr {
+  Input(SessionInputErr)
+  Failed(Array[StoreError])
+}
+pub fn RevokeSessionErr::equal(Self, Self) -> Bool
+pub fn RevokeSessionErr::not_equal(Self, Self) -> Bool
+pub fn RevokeSessionErr::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
 pub(all) enum RotateOutcome {
   Rotated(RefreshRecord)
   Replayed(String)
@@ -193,17 +214,6 @@ pub(all) enum RotateOutcome {
   Missing
   NextCollision
 }
-
-#derive(Eq, @debug.Debug)
-pub(all) enum SessionErr {
-  Input(SessionInputErr)
-  TimeOverflow
-  Store(StoreError)
-  RevokeFailed(Array[StoreError])
-}
-pub fn SessionErr::equal(Self, Self) -> Bool
-pub fn SessionErr::not_equal(Self, Self) -> Bool
-pub fn SessionErr::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SessionInputErr {

@@ -137,8 +137,9 @@ async test "fault: issue_session 存储失败返回 StoreError,不放行" {
       "jti-fail-4",
       "jti-fail-5",
     ) {
-    Err(@moongard.SessionErr::Store(@moongard.StoreError::Backend(_))) => ()
-    _ => abort("issue_session 存储故障应返回 SessionErr::Store")
+    Err(@moongard.IssueSessionErr::Store(@moongard.StoreError::Backend(_))) =>
+      ()
+    _ => abort("issue_session 存储故障应返回 IssueSessionErr::Store")
   }
 }
 
@@ -152,7 +153,7 @@ async test "fault: revoke_session 吊销表故障显式上抛" {
     @moongard.revoke_session(
       store, failing, "fam-fail-2", "jti-fail-6", 1700000L,
     ) {
-    Err(@moongard.SessionErr::RevokeFailed(errs)) => {
+    Err(@moongard.RevokeSessionErr::Failed(errs)) => {
       // refresh 撤族成功;吊销存储的按族与单票两次失败都聚合返回
       assert_eq(errs.length(), 2)
       assert_true(errs[0] is @moongard.StoreError::Backend(_))
@@ -267,7 +268,7 @@ async test "fault: revoke_session 部分失败仍执行其余吊销并聚合" {
   let rev : &@moongard.RevocationStore = partial
   match
     @moongard.revoke_session(store, rev, "fam-part", "jti-part-a", 1700000L) {
-    Err(@moongard.SessionErr::RevokeFailed(errs)) => {
+    Err(@moongard.RevokeSessionErr::Failed(errs)) => {
       assert_eq(errs.length(), 1)
       assert_true(errs[0] is @moongard.StoreError::Backend(_))
     }
@@ -300,7 +301,7 @@ async test "fault: revoke_session 三项全失败聚合三错" {
   let refresh : &@moongard.RefreshStore = FailingRefreshStore::{ }
   let rev : &@moongard.RevocationStore = FailingRevocationStore::{ }
   match @moongard.revoke_session(refresh, rev, "fam-all", "jti-all", 1700000L) {
-    Err(@moongard.SessionErr::RevokeFailed(errs)) => {
+    Err(@moongard.RevokeSessionErr::Failed(errs)) => {
       assert_eq(errs.length(), 3)
       assert_true(errs[0] is @moongard.StoreError::Backend(_))
       assert_true(errs[1] is @moongard.StoreError::Backend(_))
@@ -320,7 +321,7 @@ async test "fault: revoke_session 部分失败后可用同参数幂等重试" {
   let rev : &@moongard.RevocationStore = partial
   match
     @moongard.revoke_session(store, rev, "fam-retry", "jti-retry-a", 1700000L) {
-    Err(@moongard.SessionErr::RevokeFailed(errs)) => {
+    Err(@moongard.RevokeSessionErr::Failed(errs)) => {
       assert_eq(errs.length(), 2)
       assert_true(errs[0] is @moongard.StoreError::Backend(_))
       assert_true(errs[1] is @moongard.StoreError::Backend(_))
@@ -514,7 +515,7 @@ async test "fault: revoke_session refresh 撤族失败仍完成吊销存储两�
     @moongard.revoke_session(
       store, rev, "fam-firstfail", "jti-firstfail-a", 1700000L,
     ) {
-    Err(@moongard.SessionErr::RevokeFailed(errs)) => {
+    Err(@moongard.RevokeSessionErr::Failed(errs)) => {
       assert_eq(errs.length(), 1)
       assert_true(errs[0] is @moongard.StoreError::Backend(_))
     }
