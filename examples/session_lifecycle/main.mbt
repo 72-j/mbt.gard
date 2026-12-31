@@ -55,31 +55,18 @@ async fn main {
   }
   println("== 幕 1 登录:双 token 入手 ==")
   let mut now = 1000000L
-  let access = @moongard.issue(
-    config,
-    signer,
-    now,
-    "alice",
-    @moongard.TokenType::Access,
-    "jti-a1",
-  )
-  let refresh = @moongard.issue(
-    config,
-    signer,
-    now,
-    "alice",
-    @moongard.TokenType::Refresh,
-    "jti-r1",
-  )
-  let record : @moongard.RefreshRecord = {
-    family_id: "fam-1",
-    sub: "alice",
-    issued_at: now,
-    expires_at: refresh.claims.exp,
-    used: false,
-    revoked: false,
+  let session = match
+    @moongard.issue_session(
+      config, signer, store, now, "alice", "fam-1", "jti-a1", "jti-r1",
+    ) {
+    Ok(s) => s
+    Err(_) => {
+      println("  登录签发失败(存储故障)")
+      return
+    }
   }
-  let _ = store.put("jti-r1", record)
+  let access = session.access
+  let refresh = session.refresh
   println(
     "access 有效至 \{access.claims.exp};refresh 有效至 \{refresh.claims.exp}",
   )
@@ -107,13 +94,14 @@ async fn main {
       "jti-r2",
     ) {
     Ok(r) => {
-      let access2 = @moongard.issue(
+      let access2 = @moongard.issue_with_sid(
         config,
         signer,
         now,
         r.sub,
         @moongard.TokenType::Access,
         "jti-a2",
+        r.family_id,
       )
       live_access = access2.token
       live_jti = "jti-a2"
@@ -131,8 +119,10 @@ async fn main {
   println("  now=\{now} → \{verdict}")
   println("")
   println("== 幕 5 登出:吊销 access + 撤 refresh 全族 ==")
-  let _ = rev.revoke(live_jti, 1075000L)
-  let _ = store.revoke_family("fam-1")
+  match @moongard.revoke_session(store, rev, "fam-1", live_jti, 1075000L) {
+    Ok(_) => ()
+    Err(_) => println("  登出吊销部分失败(存储故障)")
+  }
   let gate = door_check(now, live_access)
   println("  now=\{now} → 门禁:\{gate}")
   match

@@ -275,13 +275,15 @@ family，access 的即时失效由 `RevocationStore`(含按 sid 的族吊销)与
 ## 测试与验证
 
 ```bash
-moon test --target native        # 83 项测试
+moon test --target native        # 78 项测试
 ```
 
 覆盖 token 核线形/转义/整数边界、旋转与账本、会话族吊销、四段管线与
 钩子 fail-closed、回调方言与换装;含 RFC 4231 HMAC 已知答案向量与
 Ed25519/AES-GCM 负向测试。四个示例即文档,可直接运行
 (`moon run examples/<名称> --target native`)。
+文档核心用法另有编译门包 `snippets/`(随 `moon check --deny-warn` 检查);
+钩子体无异步操作时写 `fn`(避免 unused_async),需要 await 时写 `async fn`。
 
 ## 许可证
 

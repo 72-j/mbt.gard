@@ -1,0 +1,151 @@
+// snippets.mbt — 文档代码片段的编译门:README/guides 的核心用法以本包
+// 可编译代码为准(moon check --deny-warn 随全仓检查)。
+
+///|
+pub fn snippet_issue_verify(
+  now : Int64,
+  key : Bytes,
+  jti_a : String,
+  jti_r : String,
+) -> Result[@moongard.Claims, @moongard.VerifyErr] {
+  let config = @moongard.GuardConfig::make(
+    issuer="demo-iss",
+    audience="demo-app",
+    access_ttl_ms=60000L,
+    refresh_ttl_ms=600000L,
+  )
+  let signer = @mooncry.HmacSha256Signer::new(key)
+  let access = @moongard.issue(
+    config,
+    signer,
+    now,
+    "alice",
+    @moongard.TokenType::Access,
+    jti_a,
+  )
+  let _refresh = @moongard.issue(
+    config,
+    signer,
+    now,
+    "alice",
+    @moongard.TokenType::Refresh,
+    jti_r,
+  )
+  @moongard.verify_for(
+    config,
+    signer,
+    now,
+    access.token,
+    @moongard.TokenType::Access,
+  )
+}
+
+///|
+pub async fn snippet_session_flow(
+  now : Int64,
+  key : Bytes,
+  store : &@moongard.RefreshStore,
+  revocations : &@moongard.RevocationStore,
+) -> Result[Unit, @moongard.StoreError] {
+  let config = @moongard.GuardConfig::make(
+    issuer="demo-iss",
+    audience="demo-app",
+    access_ttl_ms=60000L,
+    refresh_ttl_ms=600000L,
+  )
+  let signer = @mooncry.HmacSha256Signer::new(key)
+  let session = match
+    @moongard.issue_session(
+      config, signer, store, now, "alice", "fam-1", "jti-a1", "jti-r1",
+    ) {
+    Ok(s) => s
+    Err(e) => return Err(e)
+  }
+  let _ = session.access
+  @moongard.revoke_session(store, revocations, "fam-1", "jti-a1", now + 700000L)
+}
+
+///|
+pub fn snippet_key_ring(
+  old_key : Bytes,
+  new_key : Bytes,
+) -> @moongard.KeyRingVerifier {
+  let keys : Array[(String, &@moongard.Verifier)] = [
+    ("k-old", @mooncry.HmacSha256Signer::with_kid(old_key, "k-old")),
+    ("k-new", @mooncry.HmacSha256Signer::with_kid(new_key, "k-new")),
+  ]
+  @moongard.KeyRingVerifier::new(keys)
+}
+
+///|
+pub fn snippet_ed25519_verify(
+  now : Int64,
+  seed : Bytes,
+) -> Result[@moongard.Claims, @moongard.VerifyErr] {
+  let config = @moongard.GuardConfig::make(
+    issuer="demo-iss",
+    audience="demo-app",
+    access_ttl_ms=60000L,
+    refresh_ttl_ms=600000L,
+  )
+  let signer = @mooncry.Ed25519Signer::new(seed)
+  let verifier = @mooncry.Ed25519Verifier::new(signer.public_key())
+  let issued = @moongard.issue(
+    config,
+    signer,
+    now,
+    "alice",
+    @moongard.TokenType::Access,
+    "jti-ed",
+  )
+  @moongard.verify_for(
+    config,
+    verifier,
+    now,
+    issued.token,
+    @moongard.TokenType::Access,
+  )
+}
+
+///|
+pub async fn snippet_guard_hooks(
+  config : @moongard.GuardConfig,
+  verifier : &@moongard.Verifier,
+  revocations : &@moongard.RevocationStore,
+  now : Int64,
+  token : String,
+) -> Result[String, @moongard.GuardErr] {
+  let door = @moongard.Guard::new(
+    config~,
+    verifier~,
+    revocations~,
+    resolve=fn(sub : String) -> Result[String?, @moongard.HookError] {
+      Ok(Some(sub))
+    },
+    dispatch=fn(
+      u : String,
+      req : String,
+    ) -> Result[String, @moongard.HookError] {
+      Ok("\{u}:\{req}")
+    },
+    audit=fn(_e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+      Ok(())
+    },
+  )
+  door.run(now, token, "hi")
+}
+
+///|
+pub fn snippet_handler_mount(
+  config : @moongard.GuardConfig,
+  verifier : &@moongard.Verifier,
+  revocations : &@moongard.RevocationStore,
+  lines : Array[String],
+) -> @moongard.Guard[String, @json.Json, @json.Json] {
+  let handler = @handler.FlexDoor::demo(allow=["alice"], prefix="[admin] ")
+  handler.swap_admit(admit=@handler.admit_none())
+  handler.swap_admit(admit=@handler.admit_allowlist(allow=["alice", "carol"]))
+  handler.swap_audit(audit=@handler.audit_collector(log=lines))
+  handler.swap_dispatch(dispatch=@handler.dispatch_echo(prefix="[p] "))
+  @handler.mount(config~, verifier~, revocations~, handler~)
+}
