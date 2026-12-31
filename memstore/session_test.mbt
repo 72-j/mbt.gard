@@ -21,9 +21,9 @@ async test "session: issue_session 绑 sid 且 Guard 可过" {
     Ok(s) => s
     Err(_) => abort("issue_session 应成功")
   }
-  assert_eq(issued.access.claims.sid, "fam-s1")
-  assert_eq(issued.refresh.claims.sid, "fam-s1")
-  assert_eq(issued.refresh.claims.sub, "alice")
+  assert_eq(issued.access.claims.sid(), "fam-s1")
+  assert_eq(issued.refresh.claims.sid(), "fam-s1")
+  assert_eq(issued.refresh.claims.sub(), "alice")
   match store.get("jti-r1") {
     Ok(Some(r)) => {
       assert_eq(r.family_id, "fam-s1")
@@ -70,9 +70,9 @@ async test "session: 按族吊销 access 票拒且审计 detail=family_revoked" 
   let out = door.run(1000000L, issued.access.token, "hi")
   assert_true(out is Err(@moongard.GuardErr::Revoked))
   assert_eq(g2_log.events.length(), 2)
-  assert_eq(g2_log.events[1].stage, "revocation")
-  assert_false(g2_log.events[1].ok)
-  assert_eq(g2_log.events[1].detail, "family_revoked")
+  assert_eq(g2_log.events[1].stage(), "revocation")
+  assert_false(g2_log.events[1].ok())
+  assert_eq(g2_log.events[1].detail(), "family_revoked")
 }
 
 ///|
@@ -177,8 +177,8 @@ async test "session: refresh 协议换挡可承载自定义信封 refresh 票" {
     ) {
     Ok(r) => {
       assert_eq(r.family_id, "fam-p")
-      assert_eq(r.refresh.claims.jti, "jti-p2")
-      assert_eq(r.refresh.claims.sid, "fam-p")
+      assert_eq(r.refresh.claims.jti(), "jti-p2")
+      assert_eq(r.refresh.claims.sid(), "fam-p")
     }
     Err(_) => abort("自定义信封 refresh 应成功")
   }
@@ -515,8 +515,8 @@ async test "session: refresh_session 透传自定义信封协议" {
     ) {
     Ok(r) => {
       assert_eq(r.family_id, "fam-rs-p")
-      assert_eq(r.refresh.claims.jti, "jti-r-rs-p2")
-      assert_eq(r.refresh.claims.sid, "fam-rs-p")
+      assert_eq(r.refresh.claims.jti(), "jti-r-rs-p2")
+      assert_eq(r.refresh.claims.sid(), "fam-rs-p")
     }
     Err(_) => abort("自定义信封 refresh_session 应成功")
   }

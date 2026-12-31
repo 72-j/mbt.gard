@@ -37,7 +37,7 @@ pub impl @handler.DoorHandler for Reception with fn audit(
   e : @moongard.AuditEvent,
 ) -> Unit {
   let _ = self
-  println("  流水[\{e.stage}] ok=\{e.ok} \{e.detail}")
+  println("  流水[\{e.stage()}] ok=\{e.ok()} \{e.detail()}")
 }
 
 ///|

@@ -237,8 +237,8 @@ async test "G1 旋转换新:旧票作废,新票同族有效" {
   assert_false(old.revoked)
   // 新票同族、未用、可再验
   assert_eq(rotated.family_id, "fam1")
-  assert_eq(rotated.refresh.claims.jti, "jti-2")
-  assert_eq(rotated.refresh.claims.sub, "alice")
+  assert_eq(rotated.refresh.claims.jti(), "jti-2")
+  assert_eq(rotated.refresh.claims.sub(), "alice")
   let again = @moongard.verify_for(
     g1_config(),
     g1_signer(),
@@ -321,7 +321,7 @@ async test "G1 族谱尽戮:撤族后连新票也拒" {
       rotated.refresh.token,
       "jti-4",
     ) {
-    Err(@moongard.RefreshErr::Revoked(c)) => assert_eq(c.jti, "jti-2")
+    Err(@moongard.RefreshErr::Revoked(c)) => assert_eq(c.jti(), "jti-2")
     _ => abort("新票应因族被撤而拒")
   }
 }
@@ -425,7 +425,7 @@ async test "G1 显式吊销:revoked 位直拒" {
       issued.token,
       "jti-2",
     ) {
-    Err(@moongard.RefreshErr::Revoked(c)) => assert_eq(c.jti, "jti-1")
+    Err(@moongard.RefreshErr::Revoked(c)) => assert_eq(c.jti(), "jti-1")
     _ => abort("应报 Revoked")
   }
 }
@@ -782,7 +782,7 @@ async test "G1 已撤旧票优先于后继冲突:Revoked 零消费不碰占用�
       first.token,
       "jti-taken2",
     ) {
-    Err(@moongard.RefreshErr::Revoked(c)) => assert_eq(c.jti, "jti-rev-1")
+    Err(@moongard.RefreshErr::Revoked(c)) => assert_eq(c.jti(), "jti-rev-1")
     _ => abort("已撤旧票应优先返回 Revoked")
   }
   let old = must_get(store, "jti-rev-1")

@@ -57,7 +57,7 @@ async fn main {
       Ok("已为 \{u} 处理:\{req}")
     },
     audit=fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
-      println("  audit[\{e.stage}] ok=\{e.ok} \{e.detail}")
+      println("  audit[\{e.stage()}] ok=\{e.ok()} \{e.detail()}")
       Ok(())
     },
   )
@@ -116,7 +116,7 @@ async fn main {
       config, signer, signer, store, revocations, 5000L, latest, "jti-r4",
     ) {
     Err(@moongard.RefreshErr::Revoked(c)) =>
-      println("新票 \{c.jti} 随族殉葬 → 回握手重登录")
+      println("新票 \{c.jti()} 随族殉葬 → 回握手重登录")
     Err(e) => println("意外 → \{e.to_repr()}")
     Ok(_) => println("?!族撤了新票还活着")
   }

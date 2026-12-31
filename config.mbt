@@ -16,12 +16,37 @@ pub(all) enum ConfigError {
 /// 只能经 `GuardConfig::make` 校验构造;非法 issuer/audience/TTL/drift
 /// 在构造期显式拒绝,核心不再做运行期归一化兜底。
 #derive(Eq, Debug)
-pub(all) struct GuardConfig {
+struct GuardConfig {
   issuer : String
   audience : String
   allowed_drift_ms : Int64
   access_ttl_ms : Int64
   refresh_ttl_ms : Int64
+}
+
+///|
+pub fn GuardConfig::issuer(self : GuardConfig) -> String {
+  self.issuer
+}
+
+///|
+pub fn GuardConfig::audience(self : GuardConfig) -> String {
+  self.audience
+}
+
+///|
+pub fn GuardConfig::allowed_drift_ms(self : GuardConfig) -> Int64 {
+  self.allowed_drift_ms
+}
+
+///|
+pub fn GuardConfig::access_ttl_ms(self : GuardConfig) -> Int64 {
+  self.access_ttl_ms
+}
+
+///|
+pub fn GuardConfig::refresh_ttl_ms(self : GuardConfig) -> Int64 {
+  self.refresh_ttl_ms
 }
 
 ///|

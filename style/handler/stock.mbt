@@ -42,7 +42,7 @@ pub fn dispatch_echo(prefix~ : String) -> (String, Json) -> Json {
 /// 审计上屏(控制台)。
 pub fn audit_println() -> (@moongard.AuditEvent) -> Unit {
   fn(e : @moongard.AuditEvent) -> Unit {
-    println("[audit] \{e.stage} ok=\{e.ok} \{e.detail}")
+    println("[audit] \{e.stage()} ok=\{e.ok()} \{e.detail()}")
   }
 }
 
@@ -55,7 +55,7 @@ pub fn audit_silent() -> (@moongard.AuditEvent) -> Unit {
 ///|
 /// 审计收集:捕获行数组引用,消费方随时可读。
 pub fn audit_collector(log~ : Array[String]) -> (@moongard.AuditEvent) -> Unit {
-  fn(e : @moongard.AuditEvent) -> Unit { log.push("\{e.stage}:\{e.ok}") }
+  fn(e : @moongard.AuditEvent) -> Unit { log.push("\{e.stage()}:\{e.ok()}") }
 }
 
 ///|

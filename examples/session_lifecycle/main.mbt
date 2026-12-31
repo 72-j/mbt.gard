@@ -51,7 +51,7 @@ async fn main {
       Ok(claims) => claims
       Err(e) => return "拒(\{reason(e)})"
     }
-    let revoked = match rev.revoked(claims.jti, now) {
+    let revoked = match rev.revoked(claims.jti(), now) {
       Ok(value) => value
       Err(_) => return "拒(吊销表错误)"
     }
@@ -76,7 +76,7 @@ async fn main {
   let access = session.access
   let refresh = session.refresh
   println(
-    "access 有效至 \{access.claims.exp};refresh 有效至 \{refresh.claims.exp}",
+    "access 有效至 \{access.claims.exp()};refresh 有效至 \{refresh.claims.exp()}",
   )
   println("")
   println("== 幕 2 十秒后进门:放行 ==")

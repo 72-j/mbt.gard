@@ -75,13 +75,13 @@ test "G0 签发回环:线形 v1 四段,claims 逐字段对上" {
     TokenType::Access,
     "jti-1",
   )
-  assert_eq(issued.claims.sub, "alice")
-  assert_eq(issued.claims.iss, "iss1")
-  assert_eq(issued.claims.aud, "aud1")
-  assert_eq(issued.claims.iat, 1000000L)
-  assert_eq(issued.claims.exp, 1060000L)
-  assert_eq(issued.claims.typ, TokenType::Access)
-  assert_eq(issued.claims.jti, "jti-1")
+  assert_eq(issued.claims.sub(), "alice")
+  assert_eq(issued.claims.iss(), "iss1")
+  assert_eq(issued.claims.aud(), "aud1")
+  assert_eq(issued.claims.iat(), 1000000L)
+  assert_eq(issued.claims.exp(), 1060000L)
+  assert_eq(issued.claims.typ(), TokenType::Access)
+  assert_eq(issued.claims.jti(), "jti-1")
   assert_true(issued.token.contains("."))
   match verify(config, signer, 1000000L, issued.token) {
     Ok(c) => assert_eq(c, issued.claims)
@@ -715,7 +715,7 @@ test "G0 签发入参校验:空 sub/jti/sid 返回 IssueErr" {
       "jti-v",
       "sid-v",
     ) {
-    Ok(issued) => assert_eq(issued.claims.sid, "sid-v")
+    Ok(issued) => assert_eq(issued.claims.sid(), "sid-v")
     Err(_) => abort("合法参数应签发成功")
   }
 }
@@ -797,4 +797,14 @@ test "G0 校验拒绝空标识:空 sub/jti 统一按 Malformed 拒" {
     verify_for(config, signer, 1000000L, tok_jti, TokenType::Access)
     is Err(Malformed(_)),
   )
+}
+
+///|
+test "G0 GuardConfig 访问器读回校验值" {
+  let config = g0_config()
+  assert_eq(config.issuer(), "iss1")
+  assert_eq(config.audience(), "aud1")
+  assert_eq(config.allowed_drift_ms(), 5000L)
+  assert_eq(config.access_ttl_ms(), 60000L)
+  assert_eq(config.refresh_ttl_ms(), 600000L)
 }

@@ -31,7 +31,7 @@ pub impl @handler.DoorHandler for AdminDoor with fn audit(
   self : AdminDoor,
   e : @moongard.AuditEvent,
 ) -> Unit {
-  self.lines.push("\{e.stage}:\{e.ok}")
+  self.lines.push("\{e.stage()}:\{e.ok()}")
 }
 
 ///|

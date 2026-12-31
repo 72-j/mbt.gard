@@ -26,31 +26,29 @@ pub fn verify_for(GuardConfig, &Verifier, Int64, String, TokenType) -> Result[Cl
 
 // Types and methods
 #derive(Eq, @debug.Debug)
-pub(all) struct AuditEvent {
-  stage : String
-  sub : String
-  jti : String
-  ok : Bool
-  detail : String
-}
+type AuditEvent
+pub fn AuditEvent::detail(Self) -> String
 pub fn AuditEvent::equal(Self, Self) -> Bool
+pub fn AuditEvent::jti(Self) -> String
 pub fn AuditEvent::not_equal(Self, Self) -> Bool
+pub fn AuditEvent::ok(Self) -> Bool
+pub fn AuditEvent::stage(Self) -> String
+pub fn AuditEvent::sub(Self) -> String
 pub fn AuditEvent::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
-pub(all) struct Claims {
-  sub : String
-  sid : String
-  iss : String
-  aud : String
-  iat : Int64
-  exp : Int64
-  typ : TokenType
-  jti : String
-}
+type Claims
+pub fn Claims::aud(Self) -> String
 pub fn Claims::equal(Self, Self) -> Bool
+pub fn Claims::exp(Self) -> Int64
+pub fn Claims::iat(Self) -> Int64
+pub fn Claims::iss(Self) -> String
+pub fn Claims::jti(Self) -> String
 pub fn Claims::not_equal(Self, Self) -> Bool
+pub fn Claims::sid(Self) -> String
+pub fn Claims::sub(Self) -> String
 pub fn Claims::to_repr(Self) -> @debug.Repr
+pub fn Claims::typ(Self) -> TokenType
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ConfigError {
@@ -77,16 +75,15 @@ pub fn[TSubj, TReq, TResp] Guard::new(config~ : GuardConfig, verifier~ : &Verifi
 pub async fn[TSubj, TReq, TResp] Guard::run(Self[TSubj, TReq, TResp], Int64, String, TReq) -> Result[TResp, GuardErr] noraise
 
 #derive(Eq, @debug.Debug)
-pub(all) struct GuardConfig {
-  issuer : String
-  audience : String
-  allowed_drift_ms : Int64
-  access_ttl_ms : Int64
-  refresh_ttl_ms : Int64
-}
+type GuardConfig
+pub fn GuardConfig::access_ttl_ms(Self) -> Int64
+pub fn GuardConfig::allowed_drift_ms(Self) -> Int64
+pub fn GuardConfig::audience(Self) -> String
 pub fn GuardConfig::equal(Self, Self) -> Bool
+pub fn GuardConfig::issuer(Self) -> String
 pub fn GuardConfig::make(issuer~ : String, audience~ : String, access_ttl_ms~ : Int64, refresh_ttl_ms~ : Int64, allowed_drift_ms? : Int64) -> Result[Self, ConfigError]
 pub fn GuardConfig::not_equal(Self, Self) -> Bool
+pub fn GuardConfig::refresh_ttl_ms(Self) -> Int64
 pub fn GuardConfig::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)

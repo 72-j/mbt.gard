@@ -52,7 +52,7 @@ test "G3 真签发回环:issue→verify_for,篡改/错 kid 即 BadMac" {
       issued.token,
       @moongard.TokenType::Access,
     ) {
-    Ok(c) => assert_eq(c.sub, "alice")
+    Ok(c) => assert_eq(c.sub(), "alice")
     Err(_) => abort("真签回环应绿")
   }
   let n = issued.token.length()

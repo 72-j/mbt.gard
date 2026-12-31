@@ -28,9 +28,10 @@ fn mem_saturating_add_i64(a : Int64, b : Int64) -> Int64 {
 }
 
 ///|
-/// refresh 族谱内存实现:jti → 记录。进程内单点用,无并发保证。
-pub(all) struct MemRefreshStore {
-  mut table : Map[String, @moongard.RefreshRecord]
+/// refresh 族谱内存实现:jti → 记录。单进程参考实现(非跨线程生产存储),
+/// 无并发保证;内部 table 私有。
+struct MemRefreshStore {
+  table : Map[String, @moongard.RefreshRecord]
 }
 
 ///|
@@ -164,10 +165,11 @@ pub fn MemRefreshStore::sweep(self : MemRefreshStore, now : Int64) -> Int32 {
 }
 
 ///|
-/// access 吊销表内存实现:jti/族号 → 墓碑(带过期时间)。
-pub(all) struct MemRevocationStore {
-  mut tomb : Map[String, Int64]
-  mut families : Map[String, Int64]
+/// access 吊销表内存实现:jti/族号 → 墓碑(带过期时间)。单进程参考实现
+/// (非跨线程生产存储),无并发保证;内部墓碑表私有。
+struct MemRevocationStore {
+  tomb : Map[String, Int64]
+  families : Map[String, Int64]
 }
 
 ///|

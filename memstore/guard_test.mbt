@@ -81,13 +81,13 @@ async test "G2 全链绿:四段依序四行全 ok" {
     Err(_) => abort("全链应绿")
   }
   assert_eq(g2_log.events.length(), 4)
-  assert_eq(g2_log.events[0].stage, "verify")
-  assert_eq(g2_log.events[1].stage, "revocation")
-  assert_eq(g2_log.events[2].stage, "resolve")
-  assert_eq(g2_log.events[3].stage, "dispatch")
+  assert_eq(g2_log.events[0].stage(), "verify")
+  assert_eq(g2_log.events[1].stage(), "revocation")
+  assert_eq(g2_log.events[2].stage(), "resolve")
+  assert_eq(g2_log.events[3].stage(), "dispatch")
   let mut all_ok = true
   for e in g2_log.events {
-    if e.ok == false {
+    if e.ok() == false {
       all_ok = false
     }
   }
@@ -101,9 +101,9 @@ async test "G2 坏票:verify 拒短路,dispatch 不曾到场" {
   let out = door.run(1000000L, "nodot", "hi")
   assert_true(out is Err(@moongard.GuardErr::Verify(_)))
   assert_eq(g2_log.events.length(), 1)
-  assert_eq(g2_log.events[0].stage, "verify")
-  assert_true(g2_log.events[0].ok == false)
-  assert_eq(g2_log.events[0].detail, "malformed")
+  assert_eq(g2_log.events[0].stage(), "verify")
+  assert_true(g2_log.events[0].ok() == false)
+  assert_eq(g2_log.events[0].detail(), "malformed")
 }
 
 ///|
@@ -117,9 +117,9 @@ async test "G2 吊销票:revocation 段拒,拒因落审计" {
   assert_true(out is Err(@moongard.GuardErr::Revoked))
   // 两行:verify ok + revocation fail
   assert_eq(g2_log.events.length(), 2)
-  assert_true(g2_log.events[0].ok)
-  assert_true(g2_log.events[1].ok == false)
-  assert_eq(g2_log.events[1].detail, "revoked")
+  assert_true(g2_log.events[0].ok())
+  assert_true(g2_log.events[1].ok() == false)
+  assert_eq(g2_log.events[1].detail(), "revoked")
 }
 
 ///|
@@ -141,8 +141,8 @@ async test "G2 陌生人:resolve None → Unresolved,sub 随审计" {
   }
   // 三行:verify ok + revocation ok + resolve fail
   assert_eq(g2_log.events.length(), 3)
-  assert_eq(g2_log.events[2].stage, "resolve")
-  assert_eq(g2_log.events[2].detail, "unresolved")
+  assert_eq(g2_log.events[2].stage(), "resolve")
+  assert_eq(g2_log.events[2].detail(), "unresolved")
 }
 
 ///|
@@ -297,7 +297,7 @@ async test "G2 协议伪造:只能交待验载荷,核心 BadMac 拒" {
     out is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::BadMac)),
   )
   assert_eq(g2_log.events.length(), 1)
-  assert_eq(g2_log.events[0].detail, "bad_mac")
+  assert_eq(g2_log.events[0].detail(), "bad_mac")
 }
 
 ///|
@@ -335,10 +335,10 @@ async test "G2 协议换型:有效 refresh 票过 access 门仍 WrongType" {
     out is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::WrongType(_))),
   )
   assert_eq(g2_log.events.length(), 1)
-  assert_eq(g2_log.events[0].detail, "wrong_type")
+  assert_eq(g2_log.events[0].detail(), "wrong_type")
   // mac 后的错误携带可信 claims,审计须带 sub/jti
-  assert_eq(g2_log.events[0].sub, "alice")
-  assert_eq(g2_log.events[0].jti, "jti-wrong-type")
+  assert_eq(g2_log.events[0].sub(), "alice")
+  assert_eq(g2_log.events[0].jti(), "jti-wrong-type")
 }
 
 ///|
@@ -352,11 +352,11 @@ async test "G2 过期票:verify 拒的审计带 claims 的 sub/jti" {
     out is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::Expired(_))),
   )
   assert_eq(g2_log.events.length(), 1)
-  assert_eq(g2_log.events[0].stage, "verify")
-  assert_false(g2_log.events[0].ok)
-  assert_eq(g2_log.events[0].detail, "expired")
-  assert_eq(g2_log.events[0].sub, "alice")
-  assert_eq(g2_log.events[0].jti, "jti-exp-1")
+  assert_eq(g2_log.events[0].stage(), "verify")
+  assert_false(g2_log.events[0].ok())
+  assert_eq(g2_log.events[0].detail(), "expired")
+  assert_eq(g2_log.events[0].sub(), "alice")
+  assert_eq(g2_log.events[0].jti(), "jti-exp-1")
 }
 
 ///|
@@ -418,9 +418,9 @@ async test "G2 resolve 钩子错误:显式 GuardErr 且审计 hook_error" {
   let out = door.run(1000000L, token.token, "hi")
   assert_true(out is Err(@moongard.GuardErr::Resolve(_)))
   assert_eq(g2_log.events.length(), 3)
-  assert_eq(g2_log.events[2].stage, "resolve")
-  assert_false(g2_log.events[2].ok)
-  assert_eq(g2_log.events[2].detail, "hook_error")
+  assert_eq(g2_log.events[2].stage(), "resolve")
+  assert_false(g2_log.events[2].ok())
+  assert_eq(g2_log.events[2].detail(), "hook_error")
 }
 
 ///|
@@ -448,9 +448,9 @@ async test "G2 dispatch 钩子错误:显式 GuardErr 且审计 hook_error" {
   let out = door.run(1000000L, token.token, "hi")
   assert_true(out is Err(@moongard.GuardErr::Dispatch(_)))
   assert_eq(g2_log.events.length(), 4)
-  assert_eq(g2_log.events[3].stage, "dispatch")
-  assert_false(g2_log.events[3].ok)
-  assert_eq(g2_log.events[3].detail, "hook_error")
+  assert_eq(g2_log.events[3].stage(), "dispatch")
+  assert_false(g2_log.events[3].ok())
+  assert_eq(g2_log.events[3].detail(), "hook_error")
 }
 
 ///|
@@ -552,9 +552,9 @@ async test "G2 协议畸形 claims:mac 过仍按 Malformed 拒且审计" {
     out is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::Malformed(_))),
   )
   assert_eq(g2_log.events.length(), 1)
-  assert_eq(g2_log.events[0].stage, "verify")
-  assert_false(g2_log.events[0].ok)
-  assert_eq(g2_log.events[0].detail, "malformed")
+  assert_eq(g2_log.events[0].stage(), "verify")
+  assert_false(g2_log.events[0].ok())
+  assert_eq(g2_log.events[0].detail(), "malformed")
 }
 
 ///|
@@ -616,7 +616,7 @@ async test "G2 非会话票(sid 空)不参与按族吊销" {
     @moongard.TokenType::Access,
     "jti-nosid",
   )
-  assert_eq(token.claims.sid, "")
+  assert_eq(token.claims.sid(), "")
   assert_true(door.run(1000000L, token.token, "hi") is Ok(_))
 }
 
@@ -672,9 +672,9 @@ async test "G2 校验错误面:NotYetValid/WrongIssuer/WrongAudience 审计回�
     out is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::NotYetValid(_))),
   )
   assert_eq(g2_log.events.length(), 1)
-  assert_eq(g2_log.events[0].detail, "not_yet_valid")
-  assert_eq(g2_log.events[0].sub, "alice")
-  assert_eq(g2_log.events[0].jti, "jti-err-nyv")
+  assert_eq(g2_log.events[0].detail(), "not_yet_valid")
+  assert_eq(g2_log.events[0].sub(), "alice")
+  assert_eq(g2_log.events[0].jti(), "jti-err-nyv")
   let wrong_iss = match
     @moongard.GuardConfig::make(
       issuer="other",
@@ -699,9 +699,9 @@ async test "G2 校验错误面:NotYetValid/WrongIssuer/WrongAudience 审计回�
     out is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::WrongIssuer(_))),
   )
   assert_eq(g2_log.events.length(), 1)
-  assert_eq(g2_log.events[0].detail, "wrong_issuer")
-  assert_eq(g2_log.events[0].sub, "alice")
-  assert_eq(g2_log.events[0].jti, "jti-err-wiss")
+  assert_eq(g2_log.events[0].detail(), "wrong_issuer")
+  assert_eq(g2_log.events[0].sub(), "alice")
+  assert_eq(g2_log.events[0].jti(), "jti-err-wiss")
   let wrong_aud = match
     @moongard.GuardConfig::make(
       issuer="iss1",
@@ -727,9 +727,9 @@ async test "G2 校验错误面:NotYetValid/WrongIssuer/WrongAudience 审计回�
     is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::WrongAudience(_))),
   )
   assert_eq(g2_log.events.length(), 1)
-  assert_eq(g2_log.events[0].detail, "wrong_audience")
-  assert_eq(g2_log.events[0].sub, "alice")
-  assert_eq(g2_log.events[0].jti, "jti-err-waud")
+  assert_eq(g2_log.events[0].detail(), "wrong_audience")
+  assert_eq(g2_log.events[0].sub(), "alice")
+  assert_eq(g2_log.events[0].jti(), "jti-err-waud")
 }
 
 ///|
@@ -750,18 +750,18 @@ async test "G2 校验错误面:BadMac/Malformed 审计不带载荷(sub/jti 空)"
     out is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::BadMac)),
   )
   assert_eq(g2_log.events.length(), 1)
-  assert_eq(g2_log.events[0].detail, "bad_mac")
-  assert_eq(g2_log.events[0].sub, "")
-  assert_eq(g2_log.events[0].jti, "")
+  assert_eq(g2_log.events[0].detail(), "bad_mac")
+  assert_eq(g2_log.events[0].sub(), "")
+  assert_eq(g2_log.events[0].jti(), "")
   g2_log.events.clear()
   let out2 = door.run(1000000L, "nodot", "hi")
   assert_true(
     out2 is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::Malformed(_))),
   )
   assert_eq(g2_log.events.length(), 1)
-  assert_eq(g2_log.events[0].detail, "malformed")
-  assert_eq(g2_log.events[0].sub, "")
-  assert_eq(g2_log.events[0].jti, "")
+  assert_eq(g2_log.events[0].detail(), "malformed")
+  assert_eq(g2_log.events[0].sub(), "")
+  assert_eq(g2_log.events[0].jti(), "")
 }
 
 ///|
@@ -791,7 +791,7 @@ async test "G2 自定义协议空 sub:按 Malformed 拒且审计 malformed" {
     out is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::Malformed(_))),
   )
   assert_eq(g2_log.events.length(), 1)
-  assert_eq(g2_log.events[0].detail, "malformed")
+  assert_eq(g2_log.events[0].detail(), "malformed")
 }
 
 ///|
@@ -819,7 +819,7 @@ async test "G2 双失败:错误分支审计失败返回 AuditFailed 保留主因
       }
     },
     audit=fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
-      if e.ok {
+      if e.ok() {
         Ok(())
       } else {
         Err(@moongard.HookError::Failed("audit down"))
@@ -895,7 +895,7 @@ async test "G2 双失败:错误分支审计失败返回 AuditFailed 保留主因
       Ok("ok")
     },
     audit=fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
-      if e.ok {
+      if e.ok() {
         Ok(())
       } else {
         Err(@moongard.HookError::Failed("audit down"))

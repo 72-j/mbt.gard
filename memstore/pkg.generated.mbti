@@ -10,9 +10,7 @@ import {
 // Errors
 
 // Types and methods
-pub(all) struct MemRefreshStore {
-  mut table : Map[String, @moongard.RefreshRecord]
-}
+type MemRefreshStore
 pub async fn MemRefreshStore::get(Self, String) -> Result[@moongard.RefreshRecord?, @moongard.StoreError] noraise
 pub fn MemRefreshStore::new() -> Self
 pub async fn MemRefreshStore::put(Self, String, @moongard.RefreshRecord) -> Result[Unit, @moongard.StoreError] noraise
@@ -22,10 +20,7 @@ pub fn MemRefreshStore::sweep(Self, Int64) -> Int32
 pub fn MemRefreshStore::sweep_after(Self, Int64, Int64) -> Int32
 pub impl @moongard.RefreshStore for MemRefreshStore
 
-pub(all) struct MemRevocationStore {
-  mut tomb : Map[String, Int64]
-  mut families : Map[String, Int64]
-}
+type MemRevocationStore
 pub async fn MemRevocationStore::family_revoked(Self, String, Int64) -> Result[Bool, @moongard.StoreError] noraise
 pub fn MemRevocationStore::new() -> Self
 pub async fn MemRevocationStore::revoke(Self, String, Int64) -> Result[Unit, @moongard.StoreError] noraise

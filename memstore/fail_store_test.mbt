@@ -116,11 +116,11 @@ async test "fault: Guard 吊销表故障 → GuardErr::Store 且审计 store_err
   let out = door.run(1000000L, token.token, "hi")
   assert_true(out is Err(@moongard.GuardErr::Store(_)))
   assert_eq(g2_log.events.length(), 2)
-  assert_eq(g2_log.events[0].stage, "verify")
-  assert_true(g2_log.events[0].ok)
-  assert_eq(g2_log.events[1].stage, "revocation")
-  assert_false(g2_log.events[1].ok)
-  assert_eq(g2_log.events[1].detail, "store_error")
+  assert_eq(g2_log.events[0].stage(), "verify")
+  assert_true(g2_log.events[0].ok())
+  assert_eq(g2_log.events[1].stage(), "revocation")
+  assert_false(g2_log.events[1].ok())
+  assert_eq(g2_log.events[1].detail(), "store_error")
 }
 
 ///|
@@ -409,11 +409,11 @@ async test "fault: 按 sid 查族吊销故障 → GuardErr::Store 且审计 stor
     out is Err(@moongard.GuardErr::Store(@moongard.StoreError::Backend(_))),
   )
   assert_eq(g2_log.events.length(), 2)
-  assert_eq(g2_log.events[0].stage, "verify")
-  assert_true(g2_log.events[0].ok)
-  assert_eq(g2_log.events[1].stage, "revocation")
-  assert_false(g2_log.events[1].ok)
-  assert_eq(g2_log.events[1].detail, "store_error")
+  assert_eq(g2_log.events[0].stage(), "verify")
+  assert_true(g2_log.events[0].ok())
+  assert_eq(g2_log.events[1].stage(), "revocation")
+  assert_false(g2_log.events[1].ok())
+  assert_eq(g2_log.events[1].detail(), "store_error")
 }
 
 ///|

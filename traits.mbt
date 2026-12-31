@@ -60,7 +60,7 @@ pub(open) trait Cipher {
 ///|
 /// refresh 族谱记录:同 family_id = 同一会话的历次 refresh 串
 /// (重放检测撤全族的底座,D-G3)。used = 已消费(再现即重放);
-/// revoked = 族被撤(盗用或登出)。
+/// revoked = 族被撤(盗用或登出)。公开的存储协议对象(显式版本化契约)。
 #derive(Eq, Debug)
 pub(all) struct RefreshRecord {
   family_id : String

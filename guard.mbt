@@ -35,14 +35,39 @@ pub(all) enum GuardErr {
 
 ///|
 /// 审计事件:每段落一行;mac 前拒绝 sub/jti 为空串,签名通过后的拒绝
-/// 携带 claims,故填 sub/jti(detail 带拒因)。
+/// 携带 claims,故填 sub/jti(detail 带拒因)。只读不透明值,经稳定访问器读取。
 #derive(Eq, Debug)
-pub(all) struct AuditEvent {
+struct AuditEvent {
   stage : String
   sub : String
   jti : String
   ok : Bool
   detail : String
+}
+
+///|
+pub fn AuditEvent::stage(self : AuditEvent) -> String {
+  self.stage
+}
+
+///|
+pub fn AuditEvent::sub(self : AuditEvent) -> String {
+  self.sub
+}
+
+///|
+pub fn AuditEvent::jti(self : AuditEvent) -> String {
+  self.jti
+}
+
+///|
+pub fn AuditEvent::ok(self : AuditEvent) -> Bool {
+  self.ok
+}
+
+///|
+pub fn AuditEvent::detail(self : AuditEvent) -> String {
+  self.detail
 }
 
 ///|

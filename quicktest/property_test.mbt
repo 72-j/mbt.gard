@@ -91,12 +91,19 @@ fn system_init() -> System {
 }
 
 ///|
-fn family_records(system : System) -> Array[@moongard.RefreshRecord] {
+async fn family_records(system : System) -> Array[@moongard.RefreshRecord] {
   let found : Array[@moongard.RefreshRecord] = []
-  for _jti, record in system.store.table {
-    if record.family_id == system.family {
-      found.push(record)
+  let mut idx = 0
+  while idx <= system.generation {
+    let jti = "g\{idx}"
+    match system.store.get(jti) {
+      Ok(Some(record)) =>
+        if record.family_id == system.family {
+          found.push(record)
+        }
+      _ => ()
     }
+    idx += 1
   }
   found
 }
@@ -106,7 +113,7 @@ fn family_records(system : System) -> Array[@moongard.RefreshRecord] {
 /// ① 链长守恒(族内记录数 == 代际 + 1)
 /// ② used 数守恒(used 数 == 代际)
 /// ③ 死族全撤(dead 后族内 revoked 全真)
-fn conserve_verify(system : System) -> Response {
+async fn conserve_verify(system : System) -> Response {
   let records = family_records(system)
   if records.length() != system.generation + 1 {
     return Error(1)
@@ -146,7 +153,7 @@ async fn run_command(command : Command, system : System) -> Response {
         family_id: "fam0",
         sub: "alice",
         issued_at: MACHINE_NOW,
-        expires_at: issued.claims.exp,
+        expires_at: issued.claims.exp(),
         used: false,
         revoked: false,
       }
@@ -177,7 +184,7 @@ async fn run_command(command : Command, system : System) -> Response {
         Ok(refreshed) => {
           system.prev_token = Some(system.current_token)
           system.current_token = refreshed.refresh.token
-          system.current_jti = refreshed.refresh.claims.jti
+          system.current_jti = refreshed.refresh.claims.jti()
           system.generation += 1
           conserve_verify(system)
         }
