@@ -599,3 +599,24 @@ async test "G2 dispatch 成功审计失败:返回 Audit,dispatch 已执行" {
   assert_eq(calls[0], 4)
   assert_eq(hits.length(), 1)
 }
+
+///|
+async test "G2 非会话票(sid 空)不参与按族吊销" {
+  let revocations = @memstore.MemRevocationStore::new()
+  let rev : &@moongard.RevocationStore = revocations
+  match rev.revoke_family("", 2000000L) {
+    Ok(_) => ()
+    Err(_) => abort("revoke_family 应成功")
+  }
+  let door = g2_guard(rev)
+  let token = must_issue(
+    g1_config(),
+    g1_signer(),
+    1000000L,
+    "alice",
+    @moongard.TokenType::Access,
+    "jti-nosid",
+  )
+  assert_eq(token.claims.sid, "")
+  assert_true(door.run(1000000L, token.token, "hi") is Ok(_))
+}
