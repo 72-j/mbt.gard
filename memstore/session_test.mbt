@@ -200,7 +200,7 @@ async test "session: refresh 协议换挡可承载自定义信封 refresh 票" {
 }
 
 ///|
-async test "session: issue_session 校验空 sub/family/jti 返回 IssueErr" {
+async test "session: issue_session 校验空 sub/family/jti 与同 jti" {
   let mem = @memstore.MemRefreshStore::new()
   let store : &@moongard.RefreshStore = mem
   assert_true(
@@ -214,7 +214,7 @@ async test "session: issue_session 校验空 sub/family/jti 返回 IssueErr" {
       "jti-a",
       "jti-r",
     )
-    is Err(@moongard.IssueErr::EmptySub),
+    is Err(@moongard.SessionErr::Input(@moongard.SessionInputErr::EmptySub)),
   )
   assert_true(
     @moongard.issue_session(
@@ -227,7 +227,9 @@ async test "session: issue_session 校验空 sub/family/jti 返回 IssueErr" {
       "jti-a",
       "jti-r",
     )
-    is Err(@moongard.IssueErr::EmptySid),
+    is Err(
+      @moongard.SessionErr::Input(@moongard.SessionInputErr::EmptyFamilyId),
+    ),
   )
   assert_true(
     @moongard.issue_session(
@@ -240,7 +242,7 @@ async test "session: issue_session 校验空 sub/family/jti 返回 IssueErr" {
       "",
       "jti-r",
     )
-    is Err(@moongard.IssueErr::EmptyJti),
+    is Err(@moongard.SessionErr::Input(@moongard.SessionInputErr::EmptyJti)),
   )
   assert_true(
     @moongard.issue_session(
@@ -253,7 +255,20 @@ async test "session: issue_session 校验空 sub/family/jti 返回 IssueErr" {
       "jti-a",
       "",
     )
-    is Err(@moongard.IssueErr::EmptyJti),
+    is Err(@moongard.SessionErr::Input(@moongard.SessionInputErr::EmptyJti)),
+  )
+  assert_true(
+    @moongard.issue_session(
+      g1_config(),
+      g1_signer(),
+      store,
+      1000000L,
+      "alice",
+      "fam-val",
+      "jti-same",
+      "jti-same",
+    )
+    is Err(@moongard.SessionErr::Input(@moongard.SessionInputErr::SameJti)),
   )
   match store.get("jti-r") {
     Ok(None) => ()
@@ -296,7 +311,7 @@ async test "session: put/issue_session 重复 jti 显式 Conflict 且不覆盖" 
       "jti-a-new",
       "jti-dup-r",
     ) {
-    Err(@moongard.IssueErr::Store(@moongard.StoreError::Conflict(_))) => ()
+    Err(@moongard.SessionErr::Store(@moongard.StoreError::Conflict(_))) => ()
     _ => abort("issue_session 重复 refresh jti 应 Store(Conflict)")
   }
 }
@@ -537,7 +552,7 @@ async test "session: refresh_session 透传自定义信封协议" {
 }
 
 ///|
-async test "session: revoke_session access_jti 空串只按族吊销" {
+async test "session: revoke_session 拒绝空 family_id/access_jti" {
   let mem = @memstore.MemRefreshStore::new()
   let store : &@moongard.RefreshStore = mem
   let revocations = @memstore.MemRevocationStore::new()
@@ -549,24 +564,46 @@ async test "session: revoke_session access_jti 空串只按族吊销" {
       store,
       1000000L,
       "alice",
-      "fam-family-only",
-      "jti-a-family-only",
-      "jti-r-family-only",
+      "fam-input",
+      "jti-a-input",
+      "jti-r-input",
     ) {
     Ok(s) => s
     Err(_) => abort("issue_session 应成功")
   }
-  match @moongard.revoke_session(store, rev, "fam-family-only", "", 1700000L) {
-    Ok(_) => ()
-    Err(_) => abort("仅按族吊销应成功")
+  match @moongard.revoke_session(store, rev, "", "jti-a-input", 1700000L) {
+    Err(@moongard.SessionErr::Input(@moongard.SessionInputErr::EmptyFamilyId)) =>
+      ()
+    _ => abort("空 family_id 应 SessionInputErr::EmptyFamilyId")
   }
-  match rev.family_revoked("fam-family-only", 1000000L) {
-    Ok(true) => ()
-    _ => abort("family 墓碑应已落")
+  match @moongard.revoke_session(store, rev, "fam-input", "", 1700000L) {
+    Err(@moongard.SessionErr::Input(@moongard.SessionInputErr::EmptyJti)) => ()
+    _ => abort("空 access_jti 应 SessionInputErr::EmptyJti")
+  }
+  match rev.family_revoked("fam-input", 1000000L) {
+    Ok(false) => ()
+    _ => abort("空标识拒绝不应落族墓碑")
   }
   let door = g2_guard(rev)
-  assert_true(
-    door.run(1000000L, issued.access.token, "hi")
-    is Err(@moongard.GuardErr::Revoked),
-  )
+  assert_true(door.run(1000000L, issued.access.token, "hi") is Ok(_))
+}
+
+///|
+async test "session: refresh_session 空 next_jti 返回 RefreshErr::Input" {
+  let store : &@moongard.RefreshStore = @memstore.MemRefreshStore::new()
+  let rev : &@moongard.RevocationStore = @memstore.MemRevocationStore::new()
+  match
+    @moongard.refresh_session(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      rev,
+      1000000L,
+      "any-token",
+      "",
+    ) {
+    Err(@moongard.RefreshErr::Input(@moongard.SessionInputErr::EmptyJti)) => ()
+    _ => abort("空 next_jti 应 RefreshErr::Input(EmptyJti)")
+  }
 }

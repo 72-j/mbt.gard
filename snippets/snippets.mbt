@@ -67,7 +67,7 @@ pub async fn snippet_session_flow(
   key : Bytes,
   store : &@moongard.RefreshStore,
   revocations : &@moongard.RevocationStore,
-) -> Result[Unit, @moongard.IssueErr] noraise {
+) -> Result[Unit, @moongard.SessionErr] noraise {
   let config = demo_config()
   let signer = @mooncry.HmacSha256Signer::new(key)
   let session = match
@@ -87,7 +87,7 @@ pub async fn snippet_session_flow(
       now + 700000L,
     ) {
     Ok(_) => Ok(())
-    Err(errs) => Err(@moongard.IssueErr::Store(errs[0]))
+    Err(e) => Err(e)
   }
 }
 
@@ -233,6 +233,7 @@ pub async fn snippet_revoke_session_failures(
       store, revocations, family_id, access_jti, expires_at,
     ) {
     Ok(_) => 0
-    Err(errs) => errs.length()
+    Err(@moongard.SessionErr::RevokeFailed(errs)) => errs.length()
+    Err(_) => 0
   }
 }

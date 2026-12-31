@@ -22,6 +22,8 @@ pub(all) enum RefreshErr {
   Store(StoreError)
   /// 签发入参或后继 family_id/sub 非法。
   Issue(IssueErr)
+  /// 会话入口输入非法(`refresh_session` 空 next_jti 等)。
+  Input(SessionInputErr)
   /// `refresh_session` 重放时撤 access 族失败;含聚合的存储错误。
   RevokeFailed(Array[StoreError])
 }
