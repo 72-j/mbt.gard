@@ -590,7 +590,8 @@ async test "session: revoke_session 拒绝空 family_id/access_jti" {
 
 ///|
 async test "session: refresh_session 空 next_jti 返回 RefreshErr::Input" {
-  let store : &@moongard.RefreshStore = @memstore.MemRefreshStore::new()
+  let counting = CountingStore::new()
+  let store : &@moongard.RefreshStore = counting
   let rev : &@moongard.RevocationStore = @memstore.MemRevocationStore::new()
   match
     @moongard.refresh_session(
@@ -605,6 +606,48 @@ async test "session: refresh_session 空 next_jti 返回 RefreshErr::Input" {
     ) {
     Err(@moongard.RefreshErr::Input(@moongard.SessionInputErr::EmptyJti)) => ()
     _ => abort("空 next_jti 应 RefreshErr::Input(EmptyJti)")
+  }
+  assert_eq(counting.puts, 0)
+  assert_eq(counting.gets, 0)
+  assert_eq(counting.rotates, 0)
+  assert_eq(counting.revokes, 0)
+}
+
+///|
+async test "session: refresh_session 期限溢出透传 Issue(TimeOverflow)" {
+  let config = match
+    @moongard.GuardConfig::make(
+      issuer="iss1",
+      audience="aud1",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=9223372036854775807L,
+    ) {
+    Ok(config) => config
+    Err(_) => abort("overflow 配置应合法")
+  }
+  let store : &@moongard.RefreshStore = @memstore.MemRefreshStore::new()
+  let rev : &@moongard.RevocationStore = @memstore.MemRevocationStore::new()
+  let token = must_issue(
+    config,
+    g1_signer(),
+    0L,
+    "alice",
+    @moongard.TokenType::Refresh,
+    "jti-rs-of",
+  )
+  match
+    @moongard.refresh_session(
+      config,
+      g1_signer(),
+      g1_signer(),
+      store,
+      rev,
+      9223372036854775807L - 10L,
+      token.token,
+      "jti-rs-of2",
+    ) {
+    Err(@moongard.RefreshErr::Issue(@moongard.IssueErr::TimeOverflow)) => ()
+    _ => abort("refresh_session 期限溢出应 Issue(TimeOverflow)")
   }
 }
 
