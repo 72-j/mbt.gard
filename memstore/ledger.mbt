@@ -60,7 +60,7 @@ pub impl @moongard.RefreshStore for MemRefreshStore with fn rotate(
     used: true,
     revoked: false,
   }
-  self.table[next_jti] = {
+  let successor : @moongard.RefreshRecord = {
     family_id: old.family_id,
     sub: old.sub,
     issued_at,
@@ -68,7 +68,8 @@ pub impl @moongard.RefreshStore for MemRefreshStore with fn rotate(
     used: false,
     revoked: false,
   }
-  @moongard.RotateOutcome::Rotated(old)
+  self.table[next_jti] = successor
+  @moongard.RotateOutcome::Rotated(successor)
 }
 
 ///|

@@ -357,8 +357,21 @@ test "G1 账本基操:原子 rotate/revoke_family/sweep" {
   let _ = login(store, "fam1", "jti-2")
   let _ = login(store, "fam2", "jti-3")
   // 原子 rotate 消费旧票并添后继,不伤同族其他记录
+  let old_before = match store.get("jti-1") {
+    Some(r) => r
+    None => abort("jti-1 应已入账")
+  }
   match store.rotate("jti-1", "jti-1-next", 1000001L, 1600000L) {
-    Rotated(_) => ()
+    Rotated(successor) => {
+      // Rotated 载荷 = 实际写入 next_jti 的后继记录,与账本逐字段一致
+      assert_eq(store.get("jti-1-next"), Some(successor))
+      assert_eq(successor.family_id, old_before.family_id)
+      assert_eq(successor.sub, old_before.sub)
+      assert_eq(successor.issued_at, 1000001L)
+      assert_eq(successor.expires_at, 1600000L)
+      assert_false(successor.used)
+      assert_false(successor.revoked)
+    }
     _ => abort("rotate 应返回 Rotated")
   }
   let r1 = match store.get("jti-1") {
@@ -366,6 +379,7 @@ test "G1 账本基操:原子 rotate/revoke_family/sweep" {
     None => abort("jti-1 应在")
   }
   assert_true(r1.used)
+  assert_false(r1.revoked)
   assert_true(store.get("jti-1-next") is Some(_))
   let r2 = match store.get("jti-2") {
     Some(r) => r

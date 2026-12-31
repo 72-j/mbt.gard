@@ -32,8 +32,18 @@ pub(all) struct RefreshRecord {
 ///|
 /// refresh 原子旋转结果。`rotate` 必须在一个线性化操作内完成旧票判定、
 /// 重放撤族、后继冲突检查与账本更新；本枚举是框架唯一认可的旋转返回值。
+///
+/// 载荷契约：
+/// - `Rotated(record)` 是本次原子操作实际写入 `next_jti` 的后继新记录，
+///   不是被消费的旧记录；`family_id`/`sub` 继承旧记录，`used=false`、
+///   `revoked=false`，`issued_at`/`expires_at` 等于本次 `rotate` 入参。
+/// - `Revoked(record)` 是拒绝时观察到的旧记录。
+/// - 等价判词：`Rotated(new_record)` 必须与操作刚结束后
+///   `store.get(next_jti)` 的记录逐字段相同。
 #derive(Eq, Debug)
 pub(all) enum RotateOutcome {
+  /// 已写入 next_jti 的后继记录（family_id/sub 继承旧记录，used=false，
+  /// revoked=false，issued_at/expires_at 等于本次 rotate 入参）。
   Rotated(RefreshRecord)
   Replayed(String)
   Revoked(RefreshRecord)
@@ -45,7 +55,7 @@ pub(all) enum RotateOutcome {
 /// refresh 存储面:旋转/重放检测的底座。G0 同步色(memstore G1 即用);
 /// `rotate` 与 `revoke_family` 必须由同一线性化状态机实现——单进程存储用
 /// 临界区,多实例存储用事务、Lua 脚本或等价 CAS，核心不再自行拼
-/// `get → mark → put`。
+/// `get → mark → put`。`rotate` 返回的 `Rotated` 载荷契约见 `RotateOutcome`。
 pub(open) trait RefreshStore {
   fn put(Self, jti : String, record : RefreshRecord) -> Unit
   fn get(Self, jti : String) -> RefreshRecord?

@@ -40,9 +40,9 @@ pub fn refresh(
     Ok(c) => c
     Err(e) => return Err(RefreshErr::Verify(e))
   }
-  let record = match
+  let successor = match
     store.rotate(old.jti, next_jti, now, now + config.refresh_ttl_ms) {
-    Rotated(r) => r
+    Rotated(successor) => successor
     Replayed(family) => return Err(RefreshErr::Replayed(family))
     Revoked(_) => return Err(RefreshErr::Revoked(old))
     Missing => return Err(RefreshErr::UnknownToken)
@@ -52,9 +52,9 @@ pub fn refresh(
     config,
     signer,
     now,
-    record.sub,
+    successor.sub,
     TokenType::Refresh,
     next_jti,
   )
-  Ok({ refresh: issued, family_id: record.family_id, sub: record.sub, })
+  Ok({ refresh: issued, family_id: successor.family_id, sub: successor.sub, })
 }
