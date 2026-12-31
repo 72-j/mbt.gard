@@ -620,3 +620,45 @@ async test "G2 非会话票(sid 空)不参与按族吊销" {
   assert_eq(token.claims.sid, "")
   assert_true(door.run(1000000L, token.token, "hi") is Ok(_))
 }
+
+///|
+async test "G2 resolve 成功审计失败:返回 Audit,dispatch 不执行" {
+  let hits : Array[String] = []
+  let calls : Array[Int32] = [0]
+  let door = @moongard.Guard::new(
+    config=g1_config(),
+    verifier=g1_signer(),
+    revocations=@memstore.MemRevocationStore::new(),
+    resolve=fn(name : String) -> Result[DUser?, @moongard.HookError] {
+      Ok(Some({ name, }))
+    },
+    dispatch=fn(
+      _u : DUser,
+      _req : String,
+    ) -> Result[String, @moongard.HookError] {
+      hits.push("dispatched")
+      Ok("ok")
+    },
+    audit=fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+      let _ = e
+      calls[0] += 1
+      if calls[0] >= 3 {
+        Err(@moongard.HookError::Failed("audit sink down at resolve"))
+      } else {
+        Ok(())
+      }
+    },
+  )
+  let token = must_issue(
+    g1_config(),
+    g1_signer(),
+    1000000L,
+    "alice",
+    @moongard.TokenType::Access,
+    "jti-audit-resolve",
+  )
+  let out = door.run(1000000L, token.token, "hi")
+  assert_true(out is Err(@moongard.GuardErr::Audit(_)))
+  assert_eq(calls[0], 3)
+  assert_eq(hits.length(), 0)
+}
