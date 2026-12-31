@@ -275,7 +275,7 @@ family，access 的即时失效由 `RevocationStore`(含按 sid 的族吊销)与
 ## 测试与验证
 
 ```bash
-moon test --target native        # 83 项测试
+moon test --target native        # 87 项测试
 ```
 
 覆盖 token 核线形/转义/整数边界、旋转与账本、会话族吊销、四段管线与
