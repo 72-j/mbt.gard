@@ -344,7 +344,7 @@ best-effort，三项均尝试并聚合返回，可用同一参数幂等重试。
 ## 测试与验证
 
 ```bash
-moon test --target native        # 115 项测试
+moon test --target native        # 116 项测试
 ```
 
 覆盖 token 核线形/转义/整数边界、签发入参校验、旋转与账本、重复 jti 冲突、

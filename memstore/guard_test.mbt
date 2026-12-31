@@ -924,3 +924,85 @@ async test "G2 双失败:错误分支审计失败返回 AuditFailed 保留主因
     _ => abort("Store 失败+审计失败应为 AuditFailed")
   }
 }
+
+///|
+async test "G2 省略 audit 槽:错误路径直接返回主因" {
+  let revocations = @memstore.MemRevocationStore::new()
+  let door = @moongard.Guard::new(
+    config=g1_config(),
+    verifier=g1_signer(),
+    revocations~,
+    resolve=fn(name : String) -> Result[DUser?, @moongard.HookError] {
+      if name == "resolve-fail" {
+        Err(@moongard.HookError::Failed("resolve down"))
+      } else if name == "stranger" {
+        Ok(None)
+      } else {
+        Ok(Some({ name, }))
+      }
+    },
+    dispatch=fn(
+      _u : DUser,
+      req : String,
+    ) -> Result[String, @moongard.HookError] {
+      if req == "dispatch-fail" {
+        Err(@moongard.HookError::Failed("dispatch down"))
+      } else {
+        Ok("ok")
+      }
+    },
+  )
+  match door.run(1000000L, "nodot", "hi") {
+    Err(@moongard.GuardErr::Verify(_)) => ()
+    _ => abort("verify 失败应直接返回 Verify")
+  }
+  let rev_token = must_issue(
+    g1_config(),
+    g1_signer(),
+    1000000L,
+    "alice",
+    @moongard.TokenType::Access,
+    "jti-noaudit-rev",
+  )
+  let _ = revocations.revoke("jti-noaudit-rev", 2000000L)
+  match door.run(1000000L, rev_token.token, "hi") {
+    Err(@moongard.GuardErr::Revoked) => ()
+    _ => abort("revoked 应直接返回 Revoked")
+  }
+  let res_token = must_issue(
+    g1_config(),
+    g1_signer(),
+    1000000L,
+    "resolve-fail",
+    @moongard.TokenType::Access,
+    "jti-noaudit-res",
+  )
+  match door.run(1000000L, res_token.token, "hi") {
+    Err(@moongard.GuardErr::Resolve(_)) => ()
+    _ => abort("resolve 失败应直接返回 Resolve")
+  }
+  let stranger_token = must_issue(
+    g1_config(),
+    g1_signer(),
+    1000000L,
+    "stranger",
+    @moongard.TokenType::Access,
+    "jti-noaudit-unres",
+  )
+  match door.run(1000000L, stranger_token.token, "hi") {
+    Err(@moongard.GuardErr::Unresolved(_)) => ()
+    _ => abort("陌生人应直接返回 Unresolved")
+  }
+  let disp_token = must_issue(
+    g1_config(),
+    g1_signer(),
+    1000000L,
+    "alice",
+    @moongard.TokenType::Access,
+    "jti-noaudit-disp",
+  )
+  match door.run(1000000L, disp_token.token, "dispatch-fail") {
+    Err(@moongard.GuardErr::Dispatch(_)) => ()
+    _ => abort("dispatch 失败应直接返回 Dispatch")
+  }
+}
