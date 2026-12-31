@@ -662,3 +662,97 @@ async test "G2 resolve 成功审计失败:返回 Audit,dispatch 不执行" {
   assert_eq(calls[0], 3)
   assert_eq(hits.length(), 0)
 }
+
+///|
+async test "G2 校验错误面:NotYetValid/WrongIssuer/WrongAudience 审计回填 claims" {
+  let door = g2_guard(@memstore.MemRevocationStore::new())
+  let not_yet = g2_login("jti-err-nyv")
+  g2_log.events.clear()
+  let out = door.run(994999L, not_yet.token, "hi")
+  assert_true(
+    out is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::NotYetValid(_))),
+  )
+  assert_eq(g2_log.events.length(), 1)
+  assert_eq(g2_log.events[0].detail, "not_yet_valid")
+  assert_eq(g2_log.events[0].sub, "alice")
+  assert_eq(g2_log.events[0].jti, "jti-err-nyv")
+  let wrong_iss : @moongard.GuardConfig = @moongard.GuardConfig::make(
+    issuer="other",
+    audience="aud1",
+    access_ttl_ms=60000L,
+    refresh_ttl_ms=600000L,
+  )
+  let wiss_token = must_issue(
+    wrong_iss,
+    g1_signer(),
+    1000000L,
+    "alice",
+    @moongard.TokenType::Access,
+    "jti-err-wiss",
+  )
+  g2_log.events.clear()
+  let out = door.run(1000000L, wiss_token.token, "hi")
+  assert_true(
+    out is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::WrongIssuer(_))),
+  )
+  assert_eq(g2_log.events.length(), 1)
+  assert_eq(g2_log.events[0].detail, "wrong_issuer")
+  assert_eq(g2_log.events[0].sub, "alice")
+  assert_eq(g2_log.events[0].jti, "jti-err-wiss")
+  let wrong_aud : @moongard.GuardConfig = @moongard.GuardConfig::make(
+    issuer="iss1",
+    audience="other",
+    access_ttl_ms=60000L,
+    refresh_ttl_ms=600000L,
+  )
+  let waud_token = must_issue(
+    wrong_aud,
+    g1_signer(),
+    1000000L,
+    "alice",
+    @moongard.TokenType::Access,
+    "jti-err-waud",
+  )
+  g2_log.events.clear()
+  let out = door.run(1000000L, waud_token.token, "hi")
+  assert_true(
+    out
+    is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::WrongAudience(_))),
+  )
+  assert_eq(g2_log.events.length(), 1)
+  assert_eq(g2_log.events[0].detail, "wrong_audience")
+  assert_eq(g2_log.events[0].sub, "alice")
+  assert_eq(g2_log.events[0].jti, "jti-err-waud")
+}
+
+///|
+async test "G2 校验错误面:BadMac/Malformed 审计不带载荷(sub/jti 空)" {
+  let door = g2_guard(@memstore.MemRevocationStore::new())
+  let other : ToySigner = { salt: 12, }
+  let bad = must_issue(
+    g1_config(),
+    other,
+    1000000L,
+    "mallory",
+    @moongard.TokenType::Access,
+    "jti-badmac",
+  )
+  g2_log.events.clear()
+  let out = door.run(1000000L, bad.token, "hi")
+  assert_true(
+    out is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::BadMac)),
+  )
+  assert_eq(g2_log.events.length(), 1)
+  assert_eq(g2_log.events[0].detail, "bad_mac")
+  assert_eq(g2_log.events[0].sub, "")
+  assert_eq(g2_log.events[0].jti, "")
+  g2_log.events.clear()
+  let out2 = door.run(1000000L, "nodot", "hi")
+  assert_true(
+    out2 is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::Malformed(_))),
+  )
+  assert_eq(g2_log.events.length(), 1)
+  assert_eq(g2_log.events[0].detail, "malformed")
+  assert_eq(g2_log.events[0].sub, "")
+  assert_eq(g2_log.events[0].jti, "")
+}
