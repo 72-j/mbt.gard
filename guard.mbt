@@ -39,6 +39,7 @@ pub(all) struct AuditEvent {
 /// 会话认证协议位(D-G19:开放集,trait 非 enum)只负责把外部凭据按
 /// TokenType 解包为待验 SignedPayload。Verifier.verify、claims 解析、
 /// iss/aud、时间窗与 typ 校验由核心固定执行,协议不能直接认领 Claims。
+/// `extract` 为 `noraise`:预期失败返回 `Result[_, VerifyErr]`。
 pub(open) trait AuthProtocol {
   async fn extract(self : Self, raw : String, typ : TokenType) -> Result[
     SignedPayload,

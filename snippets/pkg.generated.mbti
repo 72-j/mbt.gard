@@ -17,6 +17,8 @@ pub fn snippet_issue_verify(Int64, Bytes, String, String) -> Result[@moongard.Cl
 
 pub fn snippet_key_ring(Bytes, Bytes) -> @moongard.KeyRingVerifier
 
+pub async fn snippet_refresh_session(@moongard.GuardConfig, &@moongard.Signer, &@moongard.Verifier, &@moongard.RefreshStore, &@moongard.RevocationStore, Int64, String, String) -> Result[@moongard.Refreshed, @moongard.RefreshErr] noraise
+
 pub async fn snippet_session_flow(Int64, Bytes, &@moongard.RefreshStore, &@moongard.RevocationStore) -> Result[Unit, @moongard.IssueErr] noraise
 
 // Errors

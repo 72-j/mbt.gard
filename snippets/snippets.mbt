@@ -179,3 +179,19 @@ pub fn snippet_handler_mount(
   handler.swap_dispatch(dispatch=@handler.dispatch_echo(prefix="[p] "))
   @handler.mount(config~, verifier~, revocations~, handler~)
 }
+
+///|
+pub async fn snippet_refresh_session(
+  config : @moongard.GuardConfig,
+  signer : &@moongard.Signer,
+  verifier : &@moongard.Verifier,
+  store : &@moongard.RefreshStore,
+  revocations : &@moongard.RevocationStore,
+  now : Int64,
+  token : String,
+  next_jti : String,
+) -> Result[@moongard.Refreshed, @moongard.RefreshErr] noraise {
+  @moongard.refresh_session(
+    config, signer, verifier, store, revocations, now, token, next_jti,
+  )
+}
