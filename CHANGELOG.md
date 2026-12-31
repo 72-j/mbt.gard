@@ -35,6 +35,8 @@
   非 BMP/孤立代理往返测试。
 - **claims 整数严格解析**：`iat`/`exp` 按 JSON 数字字面量解析 Int64，拒绝
   小数、指数与溢出，避免经 Double 转换丢失精度。
+- **claims 重复键与线形长度上限**：claims JSON 解析拒绝重复键；线形 token
+  设 16KiB 上限，超长输入在 base64 解码与 JSON 解析前按 `Malformed` 拒。
 
 ## 0.1.3（2026-12-29）
 
