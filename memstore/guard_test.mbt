@@ -854,6 +854,26 @@ async test "G2 双失败:错误分支审计失败返回 AuditFailed 保留主因
       assert_true(dual.primary is @moongard.GuardErr::Revoked)
     _ => abort("revoked+审计失败应为 AuditFailed")
   }
+  // family_revoked + 审计失败
+  let family_token = match
+    @moongard.issue_with_sid(
+      g1_config(),
+      g1_signer(),
+      1000000L,
+      "alice",
+      @moongard.TokenType::Access,
+      "jti-dual-fam",
+      "fam-dual",
+    ) {
+    Ok(t) => t
+    Err(_) => abort("issue_with_sid 应成功")
+  }
+  let _ = revocations.revoke_family("fam-dual", 2000000L)
+  match door.run(1000000L, family_token.token, "hi") {
+    Err(@moongard.GuardErr::AuditFailed(dual)) =>
+      assert_true(dual.primary is @moongard.GuardErr::Revoked)
+    _ => abort("family_revoked+审计失败应为 AuditFailed")
+  }
   // resolve 钩子错误 + 审计失败
   let res_token = must_issue(
     g1_config(),
@@ -922,6 +942,46 @@ async test "G2 双失败:错误分支审计失败返回 AuditFailed 保留主因
     Err(@moongard.GuardErr::AuditFailed(dual)) =>
       assert_true(dual.primary is @moongard.GuardErr::Store(_))
     _ => abort("Store 失败+审计失败应为 AuditFailed")
+  }
+  // 按 sid 查族失败 + 审计失败
+  let family_fail_door = @moongard.Guard::new(
+    config=g1_config(),
+    verifier=g1_signer(),
+    revocations=FamilyCheckFailStore::{ },
+    resolve=fn(name : String) -> Result[DUser?, @moongard.HookError] {
+      Ok(Some({ name, }))
+    },
+    dispatch=fn(
+      _u : DUser,
+      _req : String,
+    ) -> Result[String, @moongard.HookError] {
+      Ok("ok")
+    },
+    audit=fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+      if e.ok() {
+        Ok(())
+      } else {
+        Err(@moongard.HookError::Failed("audit down"))
+      }
+    },
+  )
+  let fam_err_token = match
+    @moongard.issue_with_sid(
+      g1_config(),
+      g1_signer(),
+      1000000L,
+      "alice",
+      @moongard.TokenType::Access,
+      "jti-dual-fam-err",
+      "fam-err-dual",
+    ) {
+    Ok(t) => t
+    Err(_) => abort("issue_with_sid 应成功")
+  }
+  match family_fail_door.run(1000000L, fam_err_token.token, "hi") {
+    Err(@moongard.GuardErr::AuditFailed(dual)) =>
+      assert_true(dual.primary is @moongard.GuardErr::Store(_))
+    _ => abort("family 查族失败+审计失败应为 AuditFailed")
   }
 }
 
