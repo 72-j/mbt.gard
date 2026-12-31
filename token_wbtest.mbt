@@ -826,3 +826,32 @@ test "G0 access_family_deadline 饱和到 Int64::MAX" {
     9223372036854775807L,
   )
 }
+
+///|
+test "G0 GuardConfig 自定义 drift 与 0 边界访问器" {
+  let custom = match
+    GuardConfig::make(
+      issuer="iss1",
+      audience="aud1",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+      allowed_drift_ms=60000L,
+    ) {
+    Ok(config) => config
+    Err(_) => abort("custom 配置应合法")
+  }
+  assert_eq(custom.allowed_drift_ms(), 60000L)
+  assert_eq(custom.access_ttl_ms(), 60000L)
+  let zero = match
+    GuardConfig::make(
+      issuer="iss1",
+      audience="aud1",
+      access_ttl_ms=60000L,
+      refresh_ttl_ms=600000L,
+      allowed_drift_ms=0L,
+    ) {
+    Ok(config) => config
+    Err(_) => abort("zero drift 配置应合法")
+  }
+  assert_eq(zero.allowed_drift_ms(), 0L)
+}

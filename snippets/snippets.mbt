@@ -237,3 +237,21 @@ pub async fn snippet_revoke_session_failures(
     Err(_) => 0
   }
 }
+
+///|
+/// 配置校验构造示例:非法 issuer/audience/TTL/drift 返回 ConfigError。
+pub fn snippet_config_validation(
+  issuer : String,
+  audience : String,
+  access_ttl_ms : Int64,
+  refresh_ttl_ms : Int64,
+  allowed_drift_ms : Int64,
+) -> Result[@moongard.GuardConfig, @moongard.ConfigError] {
+  @moongard.GuardConfig::make(
+    issuer~,
+    audience~,
+    access_ttl_ms~,
+    refresh_ttl_ms~,
+    allowed_drift_ms~,
+  )
+}
