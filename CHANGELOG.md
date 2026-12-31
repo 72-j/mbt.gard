@@ -21,8 +21,9 @@
   独立吊销表；`Cipher`/AES-GCM 尚未接入认证与 refresh 主链；CMAC/Ed25519
   示例只自建 Signer 封装，密码学原语来自 mooncry。
 
-- **编码热路径去分配**：`jstr` 与 base64url 编码改用 `StringView` 直接写入
-  `StringBuilder`，去掉逐字符 `to_owned` 临时分配；补 0..64 字节往返测试。
+- **编码/解码热路径去分配**：`jstr` 与 base64url 编码改用 `StringView` 直接
+  写入 `StringBuilder`，去掉逐字符 `to_owned` 临时分配；`split_dot` 与
+  `b64url_decode` 改用 `StringView` 零拷贝；补 0..64 字节往返测试。
 
 ### Fixed
 

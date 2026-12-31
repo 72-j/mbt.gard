@@ -180,7 +180,7 @@ pub fn verify_for(
 
 ///|
 /// 末点分段;前段余点交给 b64url 字符集校验兜底('.' 不在字母表 → Malformed)。
-fn split_dot(token : String) -> (String, String)? {
+fn split_dot(token : String) -> (StringView, StringView)? {
   let n = token.length()
   let mut dot = -1
   let mut i = 0
@@ -195,7 +195,7 @@ fn split_dot(token : String) -> (String, String)? {
   if dot < 0 {
     return None
   }
-  Some((token[0:dot].to_owned(), token[dot + 1:n].to_owned()))
+  Some((token[0:dot], token[dot + 1:n]))
 }
 
 ///|
@@ -411,7 +411,7 @@ fn b64url_encode(bytes : Bytes) -> String {
 
 ///|
 /// base64url 无垫解码(严格:字母表外拒;尾残留非零拒;'=' 不收)。
-fn b64url_decode(s : String) -> Bytes? {
+fn b64url_decode(s : StringView) -> Bytes? {
   let n = s.length()
   if n % 4 == 1 {
     return None
