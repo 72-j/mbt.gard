@@ -699,3 +699,52 @@ async test "session: issue_session 期限溢出返回 TimeOverflow" {
     _ => abort("溢出失败不应入账 of2")
   }
 }
+
+///|
+async test "memstore 吊销表:重写延长 TTL/幂等重入与同轮 sweep" {
+  let mem = @memstore.MemRevocationStore::new()
+  let rev : &@moongard.RevocationStore = mem
+  match rev.revoke("jti-rw", 2000L) {
+    Ok(_) => ()
+    Err(_) => abort("首次 revoke 应成功")
+  }
+  match rev.revoke("jti-rw", 4000L) {
+    Ok(_) => ()
+    Err(_) => abort("重复 revoke 应幂等成功")
+  }
+  match rev.revoke_family("fam-rw", 3000L) {
+    Ok(_) => ()
+    Err(_) => abort("首次 revoke_family 应成功")
+  }
+  match rev.revoke_family("fam-rw", 5000L) {
+    Ok(_) => ()
+    Err(_) => abort("重复 revoke_family 应幂等成功")
+  }
+  match rev.revoked("jti-rw", 3500L) {
+    Ok(true) => ()
+    _ => abort("重写后的 jti TTL 应延长")
+  }
+  match rev.revoked("jti-rw", 4001L) {
+    Ok(false) => ()
+    _ => abort("jti 应在新 TTL 后过期")
+  }
+  match rev.family_revoked("fam-rw", 4500L) {
+    Ok(true) => ()
+    _ => abort("重写后的 family TTL 应延长")
+  }
+  match rev.family_revoked("fam-rw", 5001L) {
+    Ok(false) => ()
+    _ => abort("family 应在新 TTL 后过期")
+  }
+  assert_eq(mem.sweep(4001L), 1)
+  match rev.revoke("jti-rw", 6000L) {
+    Ok(_) => ()
+    Err(_) => abort("清扫后重入 revoke 应成功")
+  }
+  match rev.revoked("jti-rw", 5000L) {
+    Ok(true) => ()
+    _ => abort("重入后的 jti 应生效")
+  }
+  assert_eq(mem.sweep(5001L), 1)
+  assert_eq(mem.sweep(6001L), 1)
+}
