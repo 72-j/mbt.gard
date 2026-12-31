@@ -113,10 +113,13 @@ pub impl @moongard.RefreshStore for CouchStore with fn revoke_family(
 ```
 
 异步 + 错误约定:存储 trait 方法均为 async + `Result[_, StoreError]`;
-故障显式上抛,核心一律 fail-closed(不静默放行)。`RevocationStore` 的
-`revoke/revoke_family` 带 `expires_at` 墓碑期限,`revoked/family_revoked`
-按 `now` 判定。多实例部署必须让 `rotate` 与 `revoke_family` 在同一线性化
-状态机上执行；否则不能宣称一次性旋转。
+故障显式上抛,核心一律 fail-closed(不静默放行)。`put` 遇到已存在的 `jti`
+必须返回 `StoreError::Conflict` 而非覆盖(核心在 `issue_session` 中映射为
+`IssueErr::Store`)。`RevocationStore` 的 `revoke/revoke_family` 带
+`expires_at` 墓碑期限,`revoked/family_revoked` 按 `now` 判定;两者应幂等,
+`revoke_session` 会依次尝试三项吊销并聚合错误,便于调用方安全重试。多实例
+部署必须让 `rotate` 与 `revoke_family` 在同一线性化状态机上执行；否则不能
+宣称一次性旋转。
 
 ## 信道位(外置，不属于上述六 trait)
 

@@ -23,13 +23,13 @@ let door = @moongard.Guard::new(
   config=config,
   verifier=verifier,
   revocations=revocations,
-  resolve=async fn(sub : String) -> Result[User?, @moongard.HookError] {
+  resolve=async fn(sub : String) -> Result[User?, @moongard.HookError] noraise {
     Ok(load_user(sub)) // Ok(None) = 陌生人拒;Err = fail-closed
   },
-  dispatch=async fn(u : User, req : Req) -> Result[Resp, @moongard.HookError] {
+  dispatch=async fn(u : User, req : Req) -> Result[Resp, @moongard.HookError] noraise {
     Ok(handle(u, req))
   },
-  audit=async fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+  audit=async fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] noraise {
     Ok(())
   }, // 可省,省略 = 吞流(Ok)
   protocol=my_protocol, // 可省,省略 = bearer token
@@ -38,12 +38,14 @@ let resp = door.run(now_ms(), access_token, req) // 泛型 TReq/TResp 任意
 ```
 
 > 可编译片段见仓内 `snippets/snippets.mbt`;钩子体无异步操作时写 `fn`
-> (避免 `unused_async` 告警),需要 await 时写 `async fn`。
+> (避免 `unused_async` 告警),需要 await 时写 `async fn ... noraise`。
 
 - 主体型 `TSubj` 泛型:你的 User/Session 结构直接用,框架不假设任何
   用户库(类型从 `resolve` 钩子推断,免 turbofish)。
-- hooks 显式返回 `Result[_, HookError]`:resolve/dispatch/audit 任一失败都
-  fail-closed(`GuardErr::Resolve/Dispatch/Audit`),不静默放行。
+- hooks 为 `noraise`,显式返回 `Result[_, HookError]`:resolve/dispatch/audit
+  任一失败都 fail-closed(`GuardErr::Resolve/Dispatch/Audit`),不静默放行。
+  预期失败必须放进 `Result`;panic/abort 属进程级失败,不会被包装成可恢复的
+  `HookError`。
 - `Guard` 字段不透明:只能经 `Guard::new` 构造,外部不可篡改内部钩子/
   配置/协议槽。
 - 业务错误仍**不走** `GuardErr`——dispatch 的 `Resp` 可自行表达业务失败;

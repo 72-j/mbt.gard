@@ -37,16 +37,22 @@ let signer = @mooncry.HmacSha256Signer::new(Bytes::make(32, b'\x11'))
 ```moonbit
 // 时间与 jti 由你注入(核心零时钟零随机;生产用真钟 + CSPRNG);
 // now_ms() = 毫秒时间戳,代指你自己的钟
-let token = @moongard.issue(
+let token = match @moongard.issue(
   config,
   signer,
   now_ms(),
   "alice",
   @moongard.TokenType::Access,
   "jti-0001",
-)
+) {
+  Ok(issued) => issued
+  Err(e) => // IssueErr::EmptySub / EmptyJti:入参非法
+}
 // token.token 即线形字符串,随请求带给服务端
 ```
+
+`issue` / `issue_with_sid` 返回 `Result[_, IssueErr]`,空 `sub`/`jti`/`sid`
+显式拒;`issue_session` 同理。
 
 ## 4. 一键起门(预设形)
 

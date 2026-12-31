@@ -12,7 +12,9 @@
 | `audit` | 全程 | 流水账怎么记?(不可失败,不想记写空体) | `(e : AuditEvent) -> Unit` |
 
 主体就是 `sub` 字符串;请求/应答走 `Json`——零泛型、零 async 标注
-(asyncness 从 trait 继承,你一个字母都不用写)。
+(asyncness 从 trait 继承,你一个字母都不用写)。回调是 `noraise`:预期
+拒绝用返回值表达(`admit` 返回 false);panic/abort 属进程级失败,不是
+可恢复错误。
 
 ## 实现一份门房
 

@@ -5,6 +5,12 @@
 
 ## 0.3.0（2026-12-31）
 
+### Added
+
+- **SECURITY.md**：威胁模型（范围内外的信任边界）、支持版本、经 GitHub
+  Security Advisories 私下报告漏洞，以及密钥/凭据泄露处置——先轮换密钥并
+  吊销会话，Git 历史清理不是补救前置条件。
+
 ### Changed（破坏性）
 
 - **存储 trait 改 async + Result**：`RefreshStore`(put/get/rotate/revoke_family)
@@ -21,13 +27,25 @@
 - **Ed25519 出厂**：`adapter/mooncry` 新增 `Ed25519Signer`（可导出公钥）与
   只持公钥的 `Ed25519Verifier`；HMAC 支持 `with_kid`。
 - **会话 sid 绑定**：`Claims` 增 `sid` 字段；新增 `issue_with_sid`、
-  `issue_session`（双票+入账）、`revoke_session`（登出撤族）；Guard 吊销
-  阶段同时查 jti 与 `sid` 族墓碑。
+  `issue_session`（双票+入账）、`revoke_session`（登出 best-effort 撤族，
+  错误聚合与可重试）、`refresh_session`（重放时强制撤 access 族）；Guard
+  吊销阶段同时查 jti 与 `sid` 族墓碑。
+- **签发入口 Result 化与入参校验**：`issue`/`issue_with_sid` 与
+  `issue_session` 返回 `Result[_, IssueErr]`；新增
+  `IssueErr { EmptySub, EmptyJti, EmptySid, Store(StoreError) }`，空
+  `sub`/`jti`/`sid` 显式拒；`MemRefreshStore::put` 对已存在 jti 返回新增的
+  `StoreError::Conflict`，不覆盖；`RefreshErr` 增 `Issue(IssueErr)`。
+- **revoke_session 聚合错误**：返回 `Result[Unit, Array[StoreError]]`，三项
+  吊销（refresh 撤族、access 按族、指定 jti）全部尝试后聚合返回，已成功
+  部分保持生效，调用方可幂等重试；`RefreshErr` 增
+  `RevokeFailed(Array[StoreError])` 供 `refresh_session` 上报撤族失败。
 - **AuthProtocol 覆盖 refresh**：`extract_access(raw)` 改为
   `extract(raw, typ)`；`refresh(..., protocol?)` 支持自定义信封承载 refresh。
 - **Guard/FlexDoor 不透明与 hooks fail-closed**：两结构字段改私有；hooks
-  返回 `Result[_, HookError]`；`GuardErr` 增 `Resolve/Dispatch/Audit(HookError)`
-  与 `Store(StoreError)`；任一钩子或审计失败即拒绝并短路。
+  与 `DoorHandler` 回调改为 `noraise`，预期失败经 `Result[_, HookError]`
+  显式返回；panic/abort 属进程级失败，不转为 `HookError`；
+  `GuardErr` 增 `Resolve/Dispatch/Audit(HookError)` 与 `Store(StoreError)`；
+  任一钩子或审计失败即拒绝并短路。
 - **quicktest 改 async 属性测试**：删除同步镜像 `rotate_local` 与 qcs 状态机
   生成件,改为直调真实 `@moongard.refresh` 与 async memstore 的守恒律属性
   测试(固定六幕 + 随机 60 例 + 四命令覆盖门);`moon.mod` 移除 quickcheck 依赖。

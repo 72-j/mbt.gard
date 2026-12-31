@@ -21,7 +21,8 @@ refresh token rotation(原子一次性换发 + 重用检测 + 令牌族撤销)�
 **状态**:0.3.0。本版包含存储 trait async+Result、Signer/Verifier 拆分、
 线形 v1/kid 信封、会话 sid 绑定、AuthProtocol 覆盖 refresh、Guard 不透明化
 与 hooks fail-closed 等破坏性重构；0.x 实验期,API 仍可能随反馈调整;未经
-独立安全审计。设计决策表(D-G1~G20)见 [spec.md](spec.md);注册表页:
+独立安全审计。安全报告与威胁模型见 [SECURITY.md](SECURITY.md)。设计决策表
+(D-G1~G20)见 [spec.md](spec.md);注册表页:
 [thy1016/moongard on mooncakes.io](https://mooncakes.io/docs/thy1016/moongard)。
 
 ## 特性
@@ -29,7 +30,9 @@ refresh token rotation(原子一次性换发 + 重用检测 + 令牌族撤销)�
 - **token 核**:双 token 签发/校验/带门校验,线形
   `v1.<kid>.<base64url(定序 JSON)>.<base64url(mac)>`;HMAC/Ed25519 等算法
   经 `Signer`/`Verifier` 换挡,`KeyRingVerifier` 支持旧钥/新钥并行宽限期;
-  时间与熵全参数注入(核心零时钟零随机)。
+  时间与熵全参数注入(核心零时钟零随机);签发返回 `Result[_, IssueErr]`,
+  空 `sub`/`jti`/`sid` 显式拒,存储 `put` 重复 `jti` 返回
+  `StoreError::Conflict` 而非覆盖。
 - **claims**:固定字段 `sub/sid/iss/aud/iat/exp/typ/jti`;`sid` 绑定会话族
   (与 refresh family_id 对齐,空串表示非会话票);`exp <= iat` 与负 TTL
   等异常一律 fail-closed。
@@ -38,9 +41,13 @@ refresh token rotation(原子一次性换发 + 重用检测 + 令牌族撤销)�
   判定为重放(reuse detection),整族 refresh 撤销;`next_jti` 已存在时
   零消费报 `NextCollision`;`sweep_after(now, grace_ms)` 覆盖 drift 窗口。
 - **会话助手**:`issue_session` 一次签发绑 sid 的 access+refresh 并入账;
-  `revoke_session` 一次撤 refresh 族 + 按族吊销 access + 指定 jti。
-- **四段门**:段段审计、拒绝短路带拒因;hooks 显式返回
-  `Result[_, HookError]`,resolve/dispatch/audit/存储任一失败都 fail-closed;
+  `revoke_session` best-effort 完成三项吊销(撤 refresh 族 + 按族吊销 access
+  + 指定 jti)并聚合返回 `Array[StoreError]`,可幂等重试;`refresh_session`
+  在低层 `refresh` 之上,命中 `Replayed(family)` 时强制调用 `revoke_session`
+  撤销 access 族(低层 `refresh` 仍只撤 refresh 族、不绑定第二个存储)。
+- **四段门**:段段审计、拒绝短路带拒因;hooks 为 `noraise`,显式返回
+  `Result[_, HookError]`(panic/abort 属进程级失败,不转成 `HookError`),
+  resolve/dispatch/audit/存储任一失败都 fail-closed;
   `Guard` 字段不透明,只能经 `Guard::new` 构造;回调方言 / 标签钩子 /
   泛型钩子三种接入方式。
 - **六个 trait 换挡位**:Signer、Verifier、Cipher、AuthProtocol、
@@ -75,8 +82,15 @@ let config = @moongard.GuardConfig::make(
 )
 let signer = @mooncry.HmacSha256Signer::new(session_key)
 // 签发:时间与熵(jti)由调用方注入;登录建议用 issue_session(见下)
-let access = @moongard.issue(config, signer, now, "alice", @moongard.TokenType::Access, jti_a)
-let refresh = @moongard.issue(config, signer, now, "alice", @moongard.TokenType::Refresh, jti_r)
+// 签发返回 Result:空 sub/jti 为 IssueErr::EmptySub / EmptyJti
+let access = match @moongard.issue(config, signer, now, "alice", @moongard.TokenType::Access, jti_a) {
+  Ok(token) => token
+  Err(e) => // 入参非法,拒绝签发
+}
+let _refresh = match @moongard.issue(config, signer, now, "alice", @moongard.TokenType::Refresh, jti_r) {
+  Ok(token) => token
+  Err(e) => // 同上
+}
 // 业务门:typ 不对即拒
 match @moongard.verify_for(config, signer, now, access.token, @moongard.TokenType::Access) {
   Ok(claims) => // claims.sub / claims.sid
@@ -87,12 +101,17 @@ match @moongard.verify_for(config, signer, now, access.token, @moongard.TokenTyp
 ### 登录会话与吊销
 
 ```moonbit
-let s = @moongard.issue_session(
+let s = match @moongard.issue_session(
   config, signer, store, now, "alice", family_id, access_jti, refresh_jti,
-)
+) {
+  Ok(s) => s
+  Err(e) => // IssueErr:空 sub/jti/family_id 或 Store(StoreError::Conflict/...)
+}
 // s.access / s.refresh 均带 sid=family_id,refresh 记录已入账
-@moongard.revoke_session(store, revocations, family_id, access_jti, expires_at)
-// 撤 refresh 族 + 按族吊销 access + 指定 access jti
+match @moongard.revoke_session(store, revocations, family_id, access_jti, expires_at) {
+  Ok(_) => ()
+  Err(errs) => // Array[StoreError]:三项均已尝试,失败聚合;可幂等重试
+}
 ```
 
 ### 多钥轮换(KeyRing)
@@ -128,10 +147,10 @@ let resp = door.run(now, access_token, req)
 ```moonbit
 let door = @moongard.Guard::new(
   config=config, verifier=verifier, revocations=revocations,
-  resolve=async fn(sub : String) -> Result[User?, @moongard.HookError] {
+  resolve=async fn(sub : String) -> Result[User?, @moongard.HookError] noraise {
     Ok(load_user(sub)) // Err(HookError::Failed(...)) = fail-closed
   },
-  dispatch=async fn(u : User, req : Req) -> Result[Resp, @moongard.HookError] {
+  dispatch=async fn(u : User, req : Req) -> Result[Resp, @moongard.HookError] noraise {
     Ok(handle(u, req))
   },
 )
@@ -145,13 +164,17 @@ refresh,输出仍由核心固定验签:
 let door = @moongard.Guard::new(
   config=config, verifier=verifier, revocations=revocations,
   resolve=..., dispatch=...,
-  audit=async fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+  audit=async fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] noraise {
     log(e)
     Ok(())
   },
   protocol=my_protocol,
 )
 ```
+
+钩子体无异步操作时写普通 `fn`(避免 `unused_async`),需要 await 时写
+`async fn ... noraise`。钩子预期失败只走 `Result[_, HookError]`;panic/abort
+属进程级失败,不会转成可恢复的 `HookError`。
 
 ### 换发与旋转
 
@@ -166,6 +189,12 @@ match @moongard.refresh(config, signer, signer, store, now, refresh_token, next_
 ```
 
 `refresh` 为 async 函数(存储 trait 为 async + `Result`)。
+
+会话场景可用高层 `refresh_session(config, signer, verifier, store, revocations,
+now, token, next_jti, protocol?)`:底层委托同一个 `refresh`(不绑定第二个
+Store);命中 `Replayed(family)` 时强制调用 `revoke_session` 撤销该族 access
+墓碑,再返回 `Replayed(family)`;撤族存储失败返回
+`RefreshErr::RevokeFailed(errors)`。低层 `refresh` 仍只撤 refresh 族。
 
 ### 预制回调与运行时换装
 
@@ -197,13 +226,14 @@ moon run examples/signer_swap          # 换 verify 算法三幕(HMAC-SHA512/CMA
 | 入口(`@moongard`) | 作用 |
 |---|---|
 | `GuardConfig::make(issuer~, audience~, access_ttl_ms~, refresh_ttl_ms~)` | 配置(drift 默认 5000ms) |
-| `issue(config, signer, now, sub, typ, jti)` | 签发(纯函数,sid 空) |
-| `issue_with_sid(config, signer, now, sub, typ, jti, sid)` | 签发并绑定会话族号 |
-| `issue_session(config, signer, store, now, sub, family_id, access_jti, refresh_jti)` | async 登录:双票 + 入账 |
-| `revoke_session(store, revocations, family_id, access_jti, expires_at)` | async 登出:按族吊销 |
+| `issue(config, signer, now, sub, typ, jti)` | 签发(纯函数,Result;空 sub/jti 拒,sid 空) |
+| `issue_with_sid(config, signer, now, sub, typ, jti, sid)` | 签发并绑定会话族号(空 sid 拒) |
+| `issue_session(config, signer, store, now, sub, family_id, access_jti, refresh_jti)` | async 登录:双票 + 入账(Result[_, IssueErr]) |
+| `revoke_session(store, revocations, family_id, access_jti, expires_at)` | async 登出:三项吊销 best-effort,错误聚合(Array[StoreError]) |
 | `verify(config, verifier, now, token)` | 校验(任一 typ) |
 | `verify_for(config, verifier, now, token, typ)` | 带门校验 |
-| `refresh(config, signer, verifier, store, now, token, next_jti, protocol?)` | async 换发(旋转 + 重放撤全族) |
+| `refresh(config, signer, verifier, store, now, token, next_jti, protocol?)` | async 换发(旋转 + 重放撤 refresh 全族) |
+| `refresh_session(config, signer, verifier, store, revocations, now, token, next_jti, protocol?)` | async 会话换发:重放时强制撤 access 族 |
 | `Guard::new(config~, verifier~, revocations~, resolve~, dispatch~, audit?, protocol?)` | 四段门单构造点 |
 | `Guard::run(now, token, req)` | 过门 |
 | `KeyRingVerifier::new(keys)` | 多钥校验环(旧钥/新钥宽限) |
@@ -223,7 +253,7 @@ moon run examples/signer_swap          # 换 verify 算法三幕(HMAC-SHA512/CMA
 | `Ed25519Signer::new(seed)` / `Ed25519Signer::with_kid` | Ed25519 签名(+验签) |
 | `Ed25519Verifier::new(public)` / `with_kid(public, kid)` | Ed25519 纯验签器 |
 | `AesGcmCipher::new(key)` | AEAD 密封面 |
-| `MemRefreshStore::new / sweep / sweep_after` | 内存族谱账本(async trait) |
+| `MemRefreshStore::new / sweep / sweep_after` | 内存族谱账本(async trait;put 重复 jti 返回 Conflict) |
 | `MemRevocationStore::new / sweep` | 内存吊销表(async trait) |
 
 ## 错误面
@@ -233,19 +263,25 @@ VerifyErr   Malformed(线形/编码/定型败) · BadMac(签名/kid 不符或篡
             · Expired(claims;含 exp<=iat) · NotYetValid(claims)
             · WrongIssuer(claims) · WrongAudience(claims) · WrongType(claims)
 StoreError  Backend(message)(存储故障;核心一律 fail-closed)
-HookError   Failed(message)(resolve/dispatch/audit 钩子失败;fail-closed)
+            · Conflict(message)(键已存在;put 不覆盖)
+IssueErr    EmptySub · EmptyJti · EmptySid · Store(StoreError)
+HookError   Failed(message)(resolve/dispatch/audit 钩子失败;hooks 为 noraise,
+            panic/abort 属进程级失败,不作为 HookError;fail-closed)
 RefreshErr  Verify(内含 VerifyErr;Expired = 重新认证信号)
             · UnknownToken(mac 过但账本无记录) · Replayed(family)(已撤族)
             · Revoked(claims) · NextCollision(后继 jti 已存在,零消费)
-            · Store(StoreError)
+            · Store(StoreError) · Issue(IssueErr)(签发入参/后继字段非法)
+            · RevokeFailed(Array[StoreError])(重放时撤 access 族失败)
 GuardErr    Verify(内含) · Revoked(含族吊销) · Unresolved(sub)
             · Store(StoreError) · Resolve(HookError) · Dispatch(HookError)
             · Audit(HookError)
 ```
 
-语义四条:核心面全 `Result`/`Option` 化,无 abort 无 trap;mac 校验前
+语义五条:核心面全 `Result`/`Option` 化,无 abort 无 trap;hooks 为
+`noraise`,预期失败只走 `Result`(panic/abort 属进程级失败);mac 校验前
 的错误不携带载荷,mac 后的错误携带 claims 供审计;拒绝一律无 oracle;
-存储/钩子/审计失败一律 fail-closed。
+存储/钩子/审计失败一律 fail-closed;`revoke_session` 尽力完成全部吊销并
+聚合错误,便于幂等重试。
 
 ## 设计边界
 
@@ -263,9 +299,12 @@ plugin 可以自行放行，文档承诺限定为“协议不能跳过核心验�
 | 核心验证序、Claims 形状、typ 门、refresh 原子消费语义 | **钉死** |
 
 已知边界(0.x):`Cipher` 与 AES-GCM adapter 是独立能力，认证/refresh
-主链尚未调用它，也未实现生产记录加密或 rekey；refresh 重放只撤 refresh
-family，access 的即时失效由 `RevocationStore`(含按 sid 的族吊销)与
-`revoke_session` 管理，消费方在重放分支应按需调用；CMAC 未随
+主链尚未调用它，也未实现生产记录加密或 rekey；低层 `refresh` 重放只撤
+refresh family(不绑定第二个存储)，access 的即时失效由
+`RevocationStore`(含按 sid 的族吊销)与 `revoke_session` 管理——高层
+`refresh_session` 会在重放分支强制撤 access 族，直接用低层 `refresh` 的
+消费方须自行调用；`revoke_session` 为 best-effort，三项均尝试并聚合返回，
+可用同一参数幂等重试；CMAC 未随
 `adapter/mooncry` 出厂(`signer_swap` 内自行封装),Ed25519 已出厂。
 另外:refresh 无内置审计回调(消费方按错误分支自行审计);Claims 固定字段
 不内置 scopes/extra 扩展位;严格一次性旋转要求客户端串行化刷新(并发刷新/
@@ -275,15 +314,17 @@ family，access 的即时失效由 `RevocationStore`(含按 sid 的族吊销)与
 ## 测试与验证
 
 ```bash
-moon test --target native        # 78 项测试
+moon test --target native        # 87 项测试
 ```
 
-覆盖 token 核线形/转义/整数边界、旋转与账本、会话族吊销、四段管线与
-钩子 fail-closed、回调方言与换装;含 RFC 4231 HMAC 已知答案向量与
+覆盖 token 核线形/转义/整数边界、签发入参校验、旋转与账本、重复 jti 冲突、
+会话族吊销与撤族聚合、refresh_session 重放撤 access 族、四段管线与
+钩子 noraise/fail-closed、回调方言与换装;含 RFC 4231 HMAC 已知答案向量与
 Ed25519/AES-GCM 负向测试。四个示例即文档,可直接运行
 (`moon run examples/<名称> --target native`)。
 文档核心用法另有编译门包 `snippets/`(随 `moon check --deny-warn` 检查);
-钩子体无异步操作时写 `fn`(避免 unused_async),需要 await 时写 `async fn`。
+钩子体无异步操作时写 `fn`(避免 unused_async),需要 await 时写
+`async fn ... noraise`。
 
 ## 许可证
 

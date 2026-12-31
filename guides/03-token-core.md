@@ -25,7 +25,11 @@ kid = 签发密钥标识;sid = 会话族号(与 refresh family_id 对齐,空串=
 
 ```moonbit
 // 签发:exp = now + (typ 对应的 ttl);jti 由你注入(CSPRNG)
-let issued = @moongard.issue(config, signer, now, "alice", @moongard.TokenType::Access, "jti-1")
+// 返回 Result[Issued, IssueErr]:空 sub/jti 为 EmptySub / EmptyJti
+let issued = match @moongard.issue(config, signer, now, "alice", @moongard.TokenType::Access, "jti-1") {
+  Ok(issued) => issued
+  Err(e) => // 入参非法,拒绝签发
+}
 
 // 校验(任一 typ)
 let r = @moongard.verify(config, signer, now, issued.token)
@@ -36,6 +40,9 @@ let r2 = @moongard.verify_for(config, signer, now, token, @moongard.TokenType::A
 
 `verify` 系列接受 `&Verifier`(Hmac/Ed25519 实现同时可验签);`refresh` 为
 async 函数(存储 trait 为 async + `Result`),并发正确性仍由 `rotate` 契约承载。
+签发入口 `issue`/`issue_with_sid` 校验空 `sub`/`jti`/`sid` 并返回
+`Result[_, IssueErr]`;`issue_session` 同形,重复 refresh `jti` 经存储 `put`
+返回 `IssueErr::Store(StoreError::Conflict(_))`。
 claims 固定八字段(`sub/sid/iss/aud/iat/exp/typ/jti`),不内置 scopes/extra
 扩展位;额外声明请在外层信封或业务层承载。
 
@@ -91,6 +98,11 @@ match @moongard.refresh(config, signer, signer, store, now, old_token, "jti-new"
 
 登出/紧急下线同理:`store.revoke_family(family_id)` 一行走人。这里撤销的
 是 refresh family;access 票的即时失效仍由独立 `RevocationStore` 管理。
+会话场景请用高层
+`refresh_session(config, signer, verifier, store, revocations, now, token, next_jti)`:
+底层委托同一个 `refresh`(不绑定第二个 Store);命中 `Replayed(family)` 时
+强制调用 `revoke_session` 撤销该族 access 墓碑后再返回 `Replayed(family)`,
+撤族存储失败返回 `RefreshErr::RevokeFailed(errors)`。
 
 > 账本清扫注意:memstore 应优先用
 > `sweep_after(now, config.allowed_drift_ms)`，让记录活过 verify 的 drift
@@ -107,6 +119,8 @@ match @moongard.refresh(config, signer, signer, store, now, old_token, "jti-new"
 | `NotYetValid(claims)` | 生效未到(未来票) | 查两端时钟 |
 | `WrongIssuer / WrongAudience` | iss/aud 不配 | 多系统混用票,配置错了 |
 | `RefreshErr::Store(StoreError)` | 存储后端故障 | fail-closed;可重试/告警,勿吞 |
+| `RefreshErr::Issue(IssueErr)` | 签发入参或后继 family_id 非法 | 检查注入的 jti/family |
+| `RefreshErr::RevokeFailed(errors)` | 重放时撤 access 族失败 | 吊销存储故障;可幂等重试 |
 | `WrongType(claims)` | access/refresh 走错门 | 用 `verify_for` 钉死每扇门的 typ |
 
 ## 下一步
