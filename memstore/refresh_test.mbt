@@ -845,3 +845,78 @@ async test "G1 sweep_after 饱和:expires_at+grace 溢出时不提前清理" {
   must_put(store, "jti-sweep-ovf", record)
   assert_eq(mem.sweep_after(9223372036854775807L, 100L), 0)
 }
+
+///|
+/// 旋转时总返回 sub 为空后继的存储:检验换发侧后继主体校验。
+struct EmptySubStore {}
+
+///|
+pub impl @moongard.RefreshStore for EmptySubStore with fn put(
+  _self,
+  _jti : String,
+  _record : @moongard.RefreshRecord,
+) -> Result[Unit, @moongard.StoreError] {
+  Ok(())
+}
+
+///|
+pub impl @moongard.RefreshStore for EmptySubStore with fn get(
+  _self,
+  _jti : String,
+) -> Result[@moongard.RefreshRecord?, @moongard.StoreError] {
+  Ok(None)
+}
+
+///|
+pub impl @moongard.RefreshStore for EmptySubStore with fn rotate(
+  _self,
+  _old_jti : String,
+  _next_jti : String,
+  issued_at : Int64,
+  expires_at : Int64,
+) -> Result[@moongard.RotateOutcome, @moongard.StoreError] {
+  Ok(
+    @moongard.RotateOutcome::Rotated({
+      family_id: "fam-ok",
+      sub: "",
+      issued_at,
+      expires_at,
+      used: false,
+      revoked: false,
+    }),
+  )
+}
+
+///|
+pub impl @moongard.RefreshStore for EmptySubStore with fn revoke_family(
+  _self,
+  _family_id : String,
+) -> Result[Unit, @moongard.StoreError] {
+  Ok(())
+}
+
+///|
+async test "G1 换发校验:后继 sub 为空返回 Issue(EmptySub)" {
+  let token = must_issue(
+    g1_config(),
+    g1_signer(),
+    1000000L,
+    "alice",
+    @moongard.TokenType::Refresh,
+    "jti-sub-1",
+  )
+  let empty_store : &@moongard.RefreshStore = EmptySubStore::{ }
+  match
+    @moongard.refresh(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      empty_store,
+      1000001L,
+      token.token,
+      "jti-sub-2",
+    ) {
+    Err(@moongard.RefreshErr::Issue(@moongard.IssueErr::EmptySub)) => ()
+    _ => abort("后继 sub 为空应 Issue(EmptySub)")
+  }
+}
