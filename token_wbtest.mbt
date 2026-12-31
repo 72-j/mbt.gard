@@ -486,3 +486,11 @@ test "G0 负 allowed_drift 按 0 处理" {
   assert_true(verify(config, signer, 1060000L, issued.token) is Ok(_))
   assert_true(verify(config, signer, 1060001L, issued.token) is Err(Expired(_)))
 }
+
+///|
+test "G0 b64url 往返:0..64 字节各长度" {
+  for len in 0..<=64 {
+    let bytes = Bytes::makei(len, fn(i) { ((i * 37 + 11) % 256).to_byte() })
+    assert_eq(b64url_decode(b64url_encode(bytes)), Some(bytes))
+  }
+}
