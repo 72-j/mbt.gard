@@ -50,7 +50,18 @@ claims 固定八字段(`sub/sid/iss/aud/iat/exp/typ/jti`),只读不透明值经�
 
 严格一次性旋转:同一 refresh 票的并发刷新或响应丢失后原样重试会命中
 `used` → `Replayed` 并撤全族。客户端必须串行化刷新;需要幂等重试的消费方
-应在业务层按 `(old_jti, next_jti)` 做去重/结果回放。
+应在业务层按 `(old_jti, next_jti)` 做去重/结果回放:
+
+```moonbit
+// key = old_jti + "|" + next_jti;重试必须复用同一 next_jti
+match cache.get("\{old_jti}|\{next_jti}") {
+  Some(cached) => Ok(cached) // 上次已成功但响应丢失:直接回放
+  None => // 未命中才调 refresh_session;成功结果写回 cache
+}
+```
+
+可编译封装见 [snippets/snippets.mbt](../snippets/snippets.mbt) 的
+`snippet_idempotent_refresh`。
 
 ## 时间窗与 drift
 

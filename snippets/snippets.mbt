@@ -269,3 +269,35 @@ pub async fn snippet_revoke_session_family(
     refresh_store, revocations, family_id, expires_at,
   )
 }
+
+///|
+/// 幂等刷新包装示例:业务层按 (old_jti, next_jti) 缓存成功结果,响应丢失后
+/// 同参数重试直接回放。核心不内置回放缓存,客户端仍须串行化刷新。
+pub async fn snippet_idempotent_refresh(
+  cache : Map[String, @moongard.Refreshed],
+  config : @moongard.GuardConfig,
+  signer : &@moongard.Signer,
+  verifier : &@moongard.Verifier,
+  store : &@moongard.RefreshStore,
+  revocations : &@moongard.RevocationStore,
+  now : Int64,
+  token : String,
+  old_jti : String,
+  next_jti : String,
+) -> Result[@moongard.Refreshed, @moongard.RefreshErr] noraise {
+  let key = "\{old_jti}|\{next_jti}"
+  match cache.get(key) {
+    Some(cached) => Ok(cached)
+    None =>
+      match
+        @moongard.refresh_session(
+          config, signer, verifier, store, revocations, now, token, next_jti,
+        ) {
+        Ok(r) => {
+          cache[key] = r
+          Ok(r)
+        }
+        Err(e) => Err(e)
+      }
+  }
+}

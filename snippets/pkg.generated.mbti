@@ -17,6 +17,8 @@ pub async fn snippet_guard_hooks(@moongard.GuardConfig, &@moongard.Verifier, &@m
 
 pub fn snippet_handler_mount(@moongard.GuardConfig, &@moongard.Verifier, &@moongard.RevocationStore, Array[String]) -> @moongard.Guard[String, @json.Json, @json.Json]
 
+pub async fn snippet_idempotent_refresh(Map[String, @moongard.Refreshed], @moongard.GuardConfig, &@moongard.Signer, &@moongard.Verifier, &@moongard.RefreshStore, &@moongard.RevocationStore, Int64, String, String, String) -> Result[@moongard.Refreshed, @moongard.RefreshErr] noraise
+
 pub fn snippet_issue_verify(Int64, Bytes, String, String) -> Result[@moongard.Claims, String]
 
 pub fn snippet_key_ring(Bytes, Bytes) -> @moongard.KeyRingVerifier
