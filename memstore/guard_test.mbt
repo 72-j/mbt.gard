@@ -180,11 +180,12 @@ async test "G2 初级方言:audit 可省(吞流 no-op),五参起步" {
 struct ForgeProtocol {}
 
 ///|
-pub impl @moongard.AuthProtocol for ForgeProtocol with fn extract_access(
+pub impl @moongard.AuthProtocol for ForgeProtocol with fn extract(
   self : ForgeProtocol,
   raw : String,
+  typ : @moongard.TokenType,
 ) -> Result[@moongard.SignedPayload, @moongard.VerifyErr] {
-  let _ = (self, raw)
+  let _ = (self, raw, typ)
   Ok({
     kid: "forged",
     payload: @utf8.encode("{\"sub\":\"master\"}"),
@@ -199,15 +200,16 @@ struct PrefixProtocol {
 }
 
 ///|
-pub impl @moongard.AuthProtocol for PrefixProtocol with fn extract_access(
+pub impl @moongard.AuthProtocol for PrefixProtocol with fn extract(
   self : PrefixProtocol,
   raw : String,
+  typ : @moongard.TokenType,
 ) -> Result[@moongard.SignedPayload, @moongard.VerifyErr] {
   if !raw.has_prefix(self.prefix) {
     return Err(@moongard.VerifyErr::Malformed("missing protocol prefix"))
   }
   let inner = @moongard.TokenProtocol::new()
-  inner.extract_access(raw[self.prefix.length():].to_owned())
+  inner.extract(raw[self.prefix.length():].to_owned(), typ)
 }
 
 ///|

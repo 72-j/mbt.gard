@@ -259,7 +259,7 @@ test "G0 claims 反解:多余字段无视/缺字段拒/typ 未知拒" {
   let _ = issued
   // 多余字段无视(前向兼容)
   let superset = @utf8.encode(
-    "{\"sub\":\"alice\",\"iss\":\"iss1\",\"aud\":\"aud1\",\"iat\":1000000,\"exp\":1060000,\"typ\":\"access\",\"jti\":\"j1\",\"extra\":1}",
+    "{\"sub\":\"alice\",\"sid\":\"\",\"iss\":\"iss1\",\"aud\":\"aud1\",\"iat\":1000000,\"exp\":1060000,\"typ\":\"access\",\"jti\":\"j1\",\"extra\":1}",
   )
   match claims_of_wire(superset) {
     Some(c) => assert_eq(c.sub, "alice")
@@ -269,7 +269,7 @@ test "G0 claims 反解:多余字段无视/缺字段拒/typ 未知拒" {
   assert_true(claims_of_wire(@utf8.encode("{\"sub\":\"alice\"}")) is None)
   // typ 未知拒
   let bad_typ = @utf8.encode(
-    "{\"sub\":\"a\",\"iss\":\"i\",\"aud\":\"u\",\"iat\":1,\"exp\":2,\"typ\":\"sha3\",\"jti\":\"j\"}",
+    "{\"sub\":\"a\",\"sid\":\"\",\"iss\":\"i\",\"aud\":\"u\",\"iat\":1,\"exp\":2,\"typ\":\"sha3\",\"jti\":\"j\"}",
   )
   assert_true(claims_of_wire(bad_typ) is None)
 }
@@ -346,7 +346,7 @@ test "G0 claims 转义:孤立代理项替损为 U+FFFD" {
 
 ///|
 test "G0 claims 整数解析:严格整数/精度保持/小数与溢出拒" {
-  let prefix = "{\"sub\":\"a\",\"iss\":\"i\",\"aud\":\"u\",\"iat\":1000000,\"exp\":"
+  let prefix = "{\"sub\":\"a\",\"sid\":\"\",\"iss\":\"i\",\"aud\":\"u\",\"iat\":1000000,\"exp\":"
   let suffix = ",\"typ\":\"access\",\"jti\":\"j\"}"
   // 超过 2^53 的整数须按字面精确解析,不得经 Double 丢精度
   match claims_of_wire(@utf8.encode("\{prefix}9007199254740993\{suffix}")) {
@@ -370,7 +370,7 @@ test "G0 claims 整数解析:严格整数/精度保持/小数与溢出拒" {
 ///|
 test "G0 claims 反解:重复键拒" {
   let dup = @utf8.encode(
-    "{\"sub\":\"a\",\"sub\":\"b\",\"iss\":\"i\",\"aud\":\"u\",\"iat\":1,\"exp\":2,\"typ\":\"access\",\"jti\":\"j\"}",
+    "{\"sub\":\"a\",\"sid\":\"\",\"sub\":\"b\",\"iss\":\"i\",\"aud\":\"u\",\"iat\":1,\"exp\":2,\"typ\":\"access\",\"jti\":\"j\"}",
   )
   assert_true(claims_of_wire(dup) is None)
 }
@@ -389,7 +389,7 @@ test "G0 线形长度上限:超长票在 base64 解码前拒" {
 
 ///|
 test "G0 claims 整数解析:Int64 边界与溢出/下溢拒" {
-  let prefix = "{\"sub\":\"a\",\"iss\":\"i\",\"aud\":\"u\",\"iat\":-9223372036854775808,\"exp\":"
+  let prefix = "{\"sub\":\"a\",\"sid\":\"\",\"iss\":\"i\",\"aud\":\"u\",\"iat\":-9223372036854775808,\"exp\":"
   let suffix = ",\"typ\":\"access\",\"jti\":\"j\"}"
   let min_i64 = -9223372036854775807L - 1L
   match claims_of_wire(@utf8.encode("\{prefix}9223372036854775807\{suffix}")) {
@@ -403,7 +403,7 @@ test "G0 claims 整数解析:Int64 边界与溢出/下溢拒" {
     claims_of_wire(@utf8.encode("\{prefix}9223372036854775808\{suffix}"))
     is None,
   )
-  let under = "{\"sub\":\"a\",\"iss\":\"i\",\"aud\":\"u\",\"iat\":-9223372036854775809,\"exp\":2,\"typ\":\"access\",\"jti\":\"j\"}"
+  let under = "{\"sub\":\"a\",\"sid\":\"\",\"iss\":\"i\",\"aud\":\"u\",\"iat\":-9223372036854775809,\"exp\":2,\"typ\":\"access\",\"jti\":\"j\"}"
   assert_true(claims_of_wire(@utf8.encode(under)) is None)
   // 非整数语法直接拒(小数/指数/尾数)
   assert_true(parse_json_i64("1060000.0") is None)
@@ -429,6 +429,7 @@ test "G0 校验拒绝 exp <= iat 的畸形时间窗" {
   let signer = g0_signer()
   let equal : Claims = {
     sub: "alice",
+    sid: "",
     iss: "iss1",
     aud: "aud1",
     iat: 1000000L,
@@ -442,6 +443,7 @@ test "G0 校验拒绝 exp <= iat 的畸形时间窗" {
   }
   let reversed : Claims = {
     sub: "alice",
+    sid: "",
     iss: "iss1",
     aud: "aud1",
     iat: 1000000L,

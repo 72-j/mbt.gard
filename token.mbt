@@ -38,7 +38,7 @@ pub(all) enum VerifyErr {
 }
 
 ///|
-/// 签发:claims 定型 → 定序载荷 JSON → mac → base64url 两段线形。
+/// 签发:claims 定型 → 定序载荷 JSON → mac → v1.<kid>.<payload>.<mac>。
 /// 纯函数:时间(now)与熵(jti)全由参数注入,核心零时钟零随机(D-G2)。
 pub fn issue(
   config : GuardConfig,
@@ -48,6 +48,21 @@ pub fn issue(
   typ : TokenType,
   jti : String,
 ) -> Issued {
+  issue_with_sid(config, signer, now, sub, typ, jti, "")
+}
+
+///|
+/// 带会话族号签发:claims.sid = sid(登录会话请用 `issue_session` 或本函数;
+/// 空 sid 表示非会话绑定票,不参与按族吊销)。
+pub fn issue_with_sid(
+  config : GuardConfig,
+  signer : &Signer,
+  now : Int64,
+  sub : String,
+  typ : TokenType,
+  jti : String,
+  sid : String,
+) -> Issued {
   let ttl = normalize_ttl(
     match typ {
       TokenType::Access => config.access_ttl_ms
@@ -56,6 +71,7 @@ pub fn issue(
   )
   let claims : Claims = {
     sub,
+    sid,
     iss: config.issuer,
     aud: config.audience,
     iat: now,
@@ -203,6 +219,8 @@ fn claims_wire(c : Claims) -> Bytes {
   let sb = StringBuilder()
   sb.write("{\"sub\":")
   sb.write(jstr(c.sub))
+  sb.write(",\"sid\":")
+  sb.write(jstr(c.sid))
   sb.write(",\"iss\":")
   sb.write(jstr(c.iss))
   sb.write(",\"aud\":")
@@ -293,6 +311,10 @@ fn claims_of_wire(payload : Bytes) -> Claims? {
     Some(v) => v
     None => return None
   }
+  let sid = match jstr_field(map, "sid") {
+    Some(v) => v
+    None => return None
+  }
   let iss = match jstr_field(map, "iss") {
     Some(v) => v
     None => return None
@@ -321,7 +343,7 @@ fn claims_of_wire(payload : Bytes) -> Claims? {
     Some(v) => v
     None => return None
   }
-  Some({ sub, iss, aud, iat, exp, typ, jti, })
+  Some({ sub, sid, iss, aud, iat, exp, typ, jti, })
 }
 
 ///|

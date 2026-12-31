@@ -25,18 +25,18 @@ pub(all) struct AuditEvent {
 }
 
 ///|
-/// 会话认证协议位(D-G19:开放集,trait 非 enum)只负责把外部凭据解包为
-/// 待验 SignedPayload。Signer.verify、claims 解析、iss/aud、时间窗与 typ
-/// 校验由核心固定执行,协议不能直接认领 Claims。
+/// 会话认证协议位(D-G19:开放集,trait 非 enum)只负责把外部凭据按
+/// TokenType 解包为待验 SignedPayload。Verifier.verify、claims 解析、
+/// iss/aud、时间窗与 typ 校验由核心固定执行,协议不能直接认领 Claims。
 pub(open) trait AuthProtocol {
-  async fn extract_access(self : Self, raw : String) -> Result[
+  async fn extract(self : Self, raw : String, typ : TokenType) -> Result[
     SignedPayload,
     VerifyErr,
   ]
 }
 
 ///|
-/// bearer token 信封(缺省实现):只拆两段并做 base64url 解码,不认证。
+/// bearer token 信封(缺省实现):校验 v1 四段并做 base64url 解码,不认证。
 pub struct TokenProtocol {}
 
 ///|
@@ -45,11 +45,12 @@ pub fn TokenProtocol::new() -> TokenProtocol {
 }
 
 ///|
-pub impl AuthProtocol for TokenProtocol with fn extract_access(
+pub impl AuthProtocol for TokenProtocol with fn extract(
   self : TokenProtocol,
   raw : String,
+  typ : TokenType,
 ) -> Result[SignedPayload, VerifyErr] {
-  let _ = self
+  let _ = (self, typ)
   decode_signed_payload(raw)
 }
 
@@ -138,7 +139,7 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
   token : String,
   req : TReq,
 ) -> Result[TResp, GuardErr] {
-  let verified = match self.protocol.extract_access(token) {
+  let verified = match self.protocol.extract(token, TokenType::Access) {
     Ok(signed) =>
       verify_signed_for(
         self.config,
@@ -196,6 +197,33 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
     })
     return Err(GuardErr::Revoked)
   }
+  let family_revoked = if claims.sid == "" {
+    false
+  } else {
+    match self.revocations.family_revoked(claims.sid, now) {
+      Ok(b) => b
+      Err(e) => {
+        self.audit_emit({
+          stage: "revocation",
+          sub: claims.sub,
+          jti: claims.jti,
+          ok: false,
+          detail: "store_error",
+        })
+        return Err(GuardErr::Store(e))
+      }
+    }
+  }
+  if family_revoked {
+    self.audit_emit({
+      stage: "revocation",
+      sub: claims.sub,
+      jti: claims.jti,
+      ok: false,
+      detail: "family_revoked",
+    })
+    return Err(GuardErr::Revoked)
+  }
   self.audit_emit({
     stage: "revocation",
     sub: claims.sub,
@@ -236,4 +264,4 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
 
 ///|
 /// trait 方法显式晋升([0079] 标准动作)。
-pub extend TokenProtocol with AuthProtocol::{extract_access}
+pub extend TokenProtocol with AuthProtocol::{extract}

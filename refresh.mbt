@@ -37,8 +37,18 @@ pub async fn refresh(
   now : Int64,
   token : String,
   next_jti : String,
+  protocol? : &AuthProtocol,
 ) -> Result[Refreshed, RefreshErr] {
-  let old = match verify_for(config, verifier, now, token, TokenType::Refresh) {
+  let protocol : &AuthProtocol = match protocol {
+    Some(p) => p
+    None => TokenProtocol::new()
+  }
+  let signed = match protocol.extract(token, TokenType::Refresh) {
+    Ok(s) => s
+    Err(e) => return Err(RefreshErr::Verify(e))
+  }
+  let old = match
+    verify_signed_for(config, verifier, now, signed, TokenType::Refresh) {
     Ok(c) => c
     Err(e) => return Err(RefreshErr::Verify(e))
   }
@@ -59,13 +69,14 @@ pub async fn refresh(
     Missing => return Err(RefreshErr::UnknownToken)
     NextCollision => return Err(RefreshErr::NextCollision)
   }
-  let issued = issue(
+  let issued = issue_with_sid(
     config,
     signer,
     now,
     successor.sub,
     TokenType::Refresh,
     next_jti,
+    successor.family_id,
   )
   Ok({ refresh: issued, family_id: successor.family_id, sub: successor.sub, })
 }

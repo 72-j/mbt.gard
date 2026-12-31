@@ -8,7 +8,13 @@ import {
 // Values
 pub fn issue(GuardConfig, &Signer, Int64, String, TokenType, String) -> Issued
 
-pub async fn refresh(GuardConfig, &Signer, &Verifier, &RefreshStore, Int64, String, String) -> Result[Refreshed, RefreshErr]
+pub async fn issue_session(GuardConfig, &Signer, &RefreshStore, Int64, String, String, String, String) -> Result[SessionIssued, StoreError]
+
+pub fn issue_with_sid(GuardConfig, &Signer, Int64, String, TokenType, String, String) -> Issued
+
+pub async fn refresh(GuardConfig, &Signer, &Verifier, &RefreshStore, Int64, String, String, protocol? : &AuthProtocol) -> Result[Refreshed, RefreshErr]
+
+pub async fn revoke_session(&RefreshStore, &RevocationStore, String, String, Int64) -> Result[Unit, StoreError]
 
 pub fn verify(GuardConfig, &Verifier, Int64, String) -> Result[Claims, VerifyErr]
 
@@ -32,6 +38,7 @@ pub fn AuditEvent::to_repr(Self) -> @debug.Repr
 #derive(Eq, @debug.Debug)
 pub(all) struct Claims {
   sub : String
+  sid : String
   iss : String
   aud : String
   iat : Int64
@@ -140,6 +147,16 @@ pub(all) enum RotateOutcome {
   NextCollision
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) struct SessionIssued {
+  access : Issued
+  refresh : Issued
+  family_id : String
+}
+pub fn SessionIssued::equal(Self, Self) -> Bool
+pub fn SessionIssued::not_equal(Self, Self) -> Bool
+pub fn SessionIssued::to_repr(Self) -> @debug.Repr
+
 pub(all) struct SignedPayload {
   kid : String
   payload : Bytes
@@ -156,7 +173,7 @@ pub fn StoreError::to_repr(Self) -> @debug.Repr
 
 pub struct TokenProtocol {
 }
-pub async fn TokenProtocol::extract_access(Self, String) -> Result[SignedPayload, VerifyErr]
+pub async fn TokenProtocol::extract(Self, String, TokenType) -> Result[SignedPayload, VerifyErr]
 pub fn TokenProtocol::new() -> Self
 pub impl AuthProtocol for TokenProtocol
 
@@ -189,7 +206,7 @@ pub fn VerifyErr::to_repr(Self) -> @debug.Repr
 
 // Traits
 pub(open) trait AuthProtocol {
-  async fn extract_access(Self, String) -> Result[SignedPayload, VerifyErr]
+  async fn extract(Self, String, TokenType) -> Result[SignedPayload, VerifyErr]
 }
 
 pub(open) trait Cipher {
