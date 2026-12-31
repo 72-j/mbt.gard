@@ -53,7 +53,7 @@ pub impl @handler.DoorHandler for MyDoor with audit(
 ```moonbit
 let door = @handler.mount(
   config=config,
-  signer=signer,
+  verifier=verifier,
   revocations=@memstore.MemRevocationStore::new(),
   handler=MyDoor::{ allow: "alice" },
 )
@@ -82,7 +82,7 @@ resolve(你的 `admit`)→ dispatch(你的 `dispatch`);每段落一行
 
 ```moonbit
 let handler = @handler.FlexDoor::demo(allow=["alice"], prefix="[door] ")
-let door = @handler.mount(config=config, signer=signer,
+let door = @handler.mount(config=config, verifier=verifier,
                           revocations=revocations, handler)
 
 // 紧急停门:一行,已挂门即时生效
@@ -108,4 +108,4 @@ handler.swap_dispatch(
 ## 下一步
 
 - 想知道票本身怎么防伪、为什么过期:[03 · token 核与旋转](03-token-core.md)
-- 想换签名算法或整个认证协议:[05 · 五换挡位](05-swap-points.md)
+- 想换签名算法或整个认证协议:[05 · 换挡位](05-swap-points.md)

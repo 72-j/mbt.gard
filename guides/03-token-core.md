@@ -6,8 +6,9 @@ token 核是纯函数面:签发、校验、带门校验、换发,时间与熵全
 ## 线形
 
 ```
-base64url(定序 JSON 载荷) "." base64url(mac)
-载荷字段(定序):sub / iss / aud / iat / exp / typ / jti
+v1 "." base64url(kid) "." base64url(定序 JSON 载荷) "." base64url(mac)
+载荷字段(定序):sub / sid / iss / aud / iat / exp / typ / jti
+kid = 签发密钥标识;sid = 会话族号(与 refresh family_id 对齐,空串=非会话票)
 ```
 
 - 线形对消费方是**黑盒字符串**——只该由 `issue` 产出、`verify` 消费,
@@ -31,6 +32,9 @@ let r = @moongard.verify(config, signer, now, issued.token)
 let r2 = @moongard.verify_for(config, signer, now, token, @moongard.TokenType::Access)
 ```
 
+`verify` 系列接受 `&Verifier`(Hmac/Ed25519 实现同时可验签);`refresh` 为
+async 函数(存储 trait 为 async + `Result`),并发正确性仍由 `rotate` 契约承载。
+
 ## 时间窗与 drift
 
 有效判定:`iat - now ≤ drift` 且 `now ≤ exp + drift`。默认
@@ -53,7 +57,7 @@ access 短命、refresh 长命。access 过期后拿 refresh 换发,**旧 refres
 立即作废**,新 refresh 入同族:
 
 ```moonbit
-match @moongard.refresh(config, signer, store, now, refresh_token, next_jti) {
+match @moongard.refresh(config, signer, signer, store, now, refresh_token, next_jti) {
   Ok(r) => {
     // r.refresh:新 refresh 票;旧票消费与后继入账已由 store.rotate 原子完成
     // access 用 issue(config, signer, now, r.sub, Access, 新 jti) 另发
@@ -71,7 +75,7 @@ match @moongard.refresh(config, signer, store, now, refresh_token, next_jti) {
 一并作废;多实例存储必须用事务、Lua 或等价 CAS 实现这一线性化语义:
 
 ```moonbit
-match @moongard.refresh(config, signer, store, now, old_token, "jti-new") {
+match @moongard.refresh(config, signer, signer, store, now, old_token, "jti-new") {
   Err(@moongard.RefreshErr::Replayed(family)) => println("族 \{family} 已全撤")
   ...
 }
@@ -94,9 +98,10 @@ match @moongard.refresh(config, signer, store, now, old_token, "jti-new") {
 | `Expired(claims)` | 过期或 `exp <= iat` 畸形时间窗(带 claims 供审计) | access → 引导刷新;refresh → 回登录 |
 | `NotYetValid(claims)` | 生效未到(未来票) | 查两端时钟 |
 | `WrongIssuer / WrongAudience` | iss/aud 不配 | 多系统混用票,配置错了 |
+| `RefreshErr::Store(StoreError)` | 存储后端故障 | fail-closed;可重试/告警,勿吞 |
 | `WrongType(claims)` | access/refresh 走错门 | 用 `verify_for` 钉死每扇门的 typ |
 
 ## 下一步
 
 - 想把这套票装进四段门:[04 · 四段管线与 Guard 全形](04-guard-pipeline.md)
-- 想换签名算法(HMAC → Ed25519 等):[05 · 五换挡位](05-swap-points.md)
+- 想换签名算法(HMAC → Ed25519 等):[05 · 换挡位](05-swap-points.md)

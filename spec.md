@@ -19,10 +19,12 @@ Guardian 式认证管道框架。本卷 = 协议形态定谳 + 升级演进锚:�
 - bearer 双 token 会话:access(业务门)/ refresh(换发门);refresh 的旧票
   消费、重放撤族、后继碰撞检查与新记录入账由存储层单次原子 `rotate`
   完成,已用再现 = 重放,整族 refresh 撤销(D-G3)。
-- 线形 = 定序 JSON 载荷 + mac,两段 base64url 无垫。
-- 默认 bearer 校验序:分段 → 解码 → mac → 定型 → iss/aud → 时间窗
-  (漂移界),拒绝短路带原因。开放 `AuthProtocol` 只能把外部凭据解包为
-  `SignedPayload`;核心随后固定执行同一验签与 claims 链(D-G10)。
+- 线形 = `v1.<kid>.<payload>.<mac>` 四段无垫 base64url;payload 为定序 JSON
+  claims(`sub/sid/iss/aud/iat/exp/typ/jti`),`kid` 为密钥标识。
+- 默认 bearer 校验序:版本/分段 → 解码 → `Verifier.verify(kid,payload,mac)`
+  → 定型 → iss/aud → 时间窗(漂移界),拒绝短路带原因。开放 `AuthProtocol`
+  只能按 `TokenType` 把外部凭据解包为 `SignedPayload`;核心随后固定执行同一
+  验签与 claims 链(D-G10),access 与 refresh 同走该口。
 
 不变式:外层信封可通过 `AuthProtocol` 换挡(JWT/COSE/二进制包装)，
 但最终必须交回核心认可的 `payload + mac`;claims JSON 与核心验证链固定。
@@ -30,11 +32,11 @@ Guardian 式认证管道框架。本卷 = 协议形态定谳 + 升级演进锚:�
 
 ## 三、签名算法(G3 定谳)
 
-`Signer` trait 后面落 **HMAC-SHA256**(对称,共享密钥)或 **Ed25519**
-(非对称,可分发验签),实现住 adapter/mooncry(D-G6)。
-现阶段出厂实现为 HMAC-SHA256(Adapter 另含 AES-GCM Cipher);Ed25519 尚未
-出厂,`signer_swap` 只用 mooncry 原语在示例内封装 Signer,且当前 `Signer`
-为自签自验形,纯验签方需直接调公钥验签原语。
+签发与验签面拆分为 `Signer`(key_id/sign)与 `Verifier`(verify(kid,...));
+算法落 **HMAC-SHA256**(对称)或 **Ed25519**(非对称,可分发验签),实现住
+adapter/mooncry(D-G6)。现阶段出厂实现含 `HmacSha256Signer`、
+`Ed25519Signer`/`Ed25519Verifier`(纯验签器)与 AES-GCM Cipher;
+`KeyRingVerifier` 支持新旧 kid 并行宽限轮换。
 
 不变式:换算法 = 换 adapter 包,核心与消费方零改;换算法 ≠ 关校验。
 
@@ -76,14 +78,15 @@ adapter(D-G6 同构)——YAGNI,不预铺。
 
 | 维度 | 现状 | 升级形 | 不变式 |
 |---|---|---|---|
-| 外信封格式 | bearer base64url | JWT / COSE / 二进制包装经 AuthProtocol 解包 | 仍交 SignedPayload;核心 claims 与验证链固定 |
-| 签名算法 | **G3 已落:HMAC-SHA256**(adapter/mooncry,RFC 4231 KAT 过 trait)+ AES-GCM Cipher | Ed25519(非对称验签分发形)↔ 后量子 | `Signer` trait 签名即接口 |
-| 存储 | G1 memstore 已落(族谱+吊销表+sweep);`RefreshStore::rotate` 为原子消费契约 | CouchDB / redis 以事务、Lua 或等价 CAS 实现同一线性化契约 | `RefreshStore`/`RevocationStore` trait |
-| **管线** | **G2 runner 已落**(Guard[TSubj,TReq,TResp] 四段:verify→revocation→resolve→dispatch,段段审计;钩子匿名 async fn 字面量可内联) | 段增删/审计分流 | 段间纯值;AuthProtocol 只解包;核心固定验签与 claims;拒绝短路带原因 |
+| 外信封格式 | bearer `v1.<kid>.<payload>.<mac>` | JWT / COSE / 二进制包装经 AuthProtocol `extract(raw, typ)` 解包(access/refresh 通用) | 仍交 SignedPayload;核心 claims 与验证链固定 |
+| 签名算法 | **已落:HMAC-SHA256 + Ed25519**(adapter/mooncry,RFC 4231 KAT 过 trait)+ AES-GCM Cipher;`Signer`/`Verifier` 拆分 + `KeyRingVerifier` | 后量子 ↔ 多钥环扩展 | `Signer`/`Verifier` trait 即接口 |
+| 存储 | G1 memstore 已落(族谱+吊销表+sweep_after,TTL 墓碑);`RefreshStore`/`RevocationStore` 全 async + `Result[_,StoreError]`,fail-closed | CouchDB / redis 以事务、Lua 或等价 CAS 实现同一线性化契约 | `RefreshStore`/`RevocationStore` trait |
+| 会话 | `Claims.sid` 绑 family;`issue_session`/`revoke_session`;Guard 吊销核支持按族 | 多会话管理扩展 | 重放只撤 refresh 族;access 靠 `RevocationStore` 族墓碑 |
+| **管线** | **G2 runner 已落**(Guard[TSubj,TReq,TResp] 四段:verify→revocation→resolve→dispatch,段段审计;Guard/FlexDoor 字段不透明;hooks 返回 `Result[_,HookError]` fail-closed) | 段增删/审计分流 | 段间纯值;AuthProtocol 只解包;核心固定验签与 claims;拒绝短路带原因 |
 | 信道 | **在位 PSK-CR(已通);备位 Noise IKpsk2(A2 评审上座)** | NK/KK/XX/签名挑战/TLS/ML-KEM 按需 | 信道永不在本仓;SessionKeys 唯一交换物 |
 | 口令拉伸 | 框架外 | `PasswordHasher` trait(触发才立) | 慢哈希不进校验路 |
-| hooks 异步色 | async fn 型零 import;async trait 声明语法已证(D-G12 案 A) | async impl 实练(G2 runner 已用 async 字面量钩子) | 核心零依赖 |
-| 会话认证协议 | **AuthProtocol trait 已落**(TokenProtocol 缺省;`protocol?` 可选举参) | 自定义信封 = 新解码 impl | 协议不能直接产出 Claims;核心验证链与短路固定 |
+| hooks 异步色 | async fn 型零 import;hooks 显式 `Result[_,HookError]` fail-closed | 段级错误策略扩展 | 核心零依赖 |
+| 会话认证协议 | **AuthProtocol trait 已落**(TokenProtocol 缺省;`extract(raw, typ)`;`protocol?` 可选举参;refresh 同口) | 自定义信封 = 新解码 impl | 协议不能直接产出 Claims;核心验证链与短路固定 |
 
 ## 附录、设计决策表(D-G1~G20;公开版)
 
@@ -94,12 +97,12 @@ adapter(D-G6 同构)——YAGNI,不预铺。
 | D-G3 | refresh 旋转由存储层单次原子 `rotate` 完成:旧票消费、重放撤 refresh family、后继碰撞与新记录入账不可拆分;`next_jti` 冲突零消费 |
 | D-G4 | 四段管线 verify→revocation→resolve→dispatch,段段审计,段间纯值,拒绝短路带原因 |
 | D-G5 | allowed_drift 配置化,默认 5000ms;构造期注入,无全局无环境变量 |
-| D-G6 | Signer / Cipher trait 在核心,实现在 adapter/mooncry;核心不 import mooncry |
+| D-G6 | Signer/Verifier/Cipher trait 在核心,实现在 adapter/mooncry;核心不 import mooncry |
 | D-G7 | 安全信道(PSK-CR / HKDF / GCM seq-IV / 滑窗)不进本框架,住 moonkcp secchan |
 | D-G8 | 文档律:moduledoc 即教程,示例内嵌可跑形 |
 | D-G9 | 模块名 moongard(MoonGard),Apache-2.0;受众 = 所有需要在 MoonBit 里做认证的服务作者 |
-| D-G10 | 扩展面三档:多式有状态 = trait、单钩子 = 闭包、验签/claims 链 = 核心固定；AuthProtocol 仅解包成 SignedPayload，不得直接认领 Claims |
-| D-G11 | audit 钩子不可失败:返回 Unit,审计写败是 sink 自己的事,管线不被拖死 |
+| D-G10 | 扩展面三档:多式有状态 = trait、单钩子 = 闭包、验签/claims 链 = 核心固定；AuthProtocol 按 typ 仅解包成 SignedPayload，不得直接认领 Claims |
+| D-G11 | audit 钩子显式 `Result[Unit, HookError]`,失败即 fail-closed(hooks 统一错误通道) |
 | D-G12 | hooks 全 async 型(案 A 定谳):async fn 型语言级,零 import 可写字段/定义/传参直调;async trait 方法已证——核心保零依赖 |
 | D-G13 | Guard 单构造点收拢全部钩子:消费方一处组装,不零散传参 |
 | D-G14 | 加密供应商维持 mooncry;experimental_crypto 为补件库(getrandom/noise 按子包取用);moonvault 经评审否决 |
@@ -107,7 +110,7 @@ adapter(D-G6 同构)——YAGNI,不预铺。
 | D-G16 | 慢哈希律:PBKDF2/Argon2 永不进 token 校验路(校验高频,快是特性);合法落点全框架外——PSK 伸展(信道层)/口令存储(存储侧)/静态加密(消费方) |
 | D-G17 | 初级方言:Guard::new 全标签实参 + audit 可省(省略 = 吞流 no-op);泛型从内联钩子推断,免 turbofish |
 | D-G18 | style 廊:每目录 = 一家方言的活代码包(型 = 核心正门,方言 = 侧门);首录 style/handler——DoorHandler 三具名回调 + mount 接线 |
-| D-G19 | 会话认证信封位走 trait 非 enum:AuthProtocol + TokenProtocol 缺省，`protocol?` 可选举参；协议只交 SignedPayload，核心固定验签/claims/typ；构造期钉死禁在线协商 |
+| D-G19 | 会话认证信封位走 trait 非 enum:AuthProtocol + TokenProtocol 缺省，`extract(raw, typ)` + `protocol?` 可选举参；协议只交 SignedPayload，核心固定验签/claims/typ；构造期钉死禁在线协商 |
 | D-G20 | 柔性规程四分法:部署期换算法 → trait;运行期换行为 → 回调(热换走 swap 形);部署期调数值 → 字段配置;安全语义/线形/封闭枚举 → 钉死并写明 |
 
 > 完整设计卷(含考据与评审底账)为内部工作卷,未随仓发布;本表为对外锚点。

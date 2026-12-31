@@ -30,9 +30,7 @@ let config = @moongard.GuardConfig::make(
   refresh_ttl_ms=600000L,    // refresh 票 10 分钟
 )
 // 真实部署:key 来自启动期口令/PSK 拉伸(见 05 篇慢哈希律)
-let signer : &@moongard.Signer = @mooncry.HmacSha256Signer::new(
-  Bytes::make(32, b'\x11'),
-)
+let signer = @mooncry.HmacSha256Signer::new(Bytes::make(32, b'\x11'))
 ```
 
 ## 3. 发一张 access 票
@@ -57,7 +55,7 @@ let token = @moongard.issue(
 let handler = @handler.FlexDoor::demo(allow=["alice"], prefix="[door] ")
 let door = @handler.mount(
   config=config,
-  signer=signer,
+  verifier=signer,
   revocations=@memstore.MemRevocationStore::new(),
   handler=handler,
 )

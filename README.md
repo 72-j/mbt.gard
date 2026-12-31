@@ -6,43 +6,54 @@ refresh token rotation(原子一次性换发 + 重用检测 + 令牌族撤销)�
 借鉴 Elixir Guardian:refresh 旋转、时钟漂移容忍、段间纯值管线。
 
 核心包零依赖:不内置传输、存储与密码学实现。算法藏在 `Signer` /
-`Cipher` trait 后(参考实现绑定 mooncry);安全信道属 TLS 层职责,不在
-本框架范围,token 由既有信道承载。
+`Verifier` / `Cipher` trait 后(参考实现绑定 mooncry);安全信道属 TLS 层
+职责,不在本框架范围,token 由既有信道承载。
 
 ## 包结构
 
 | 包 | 内容 |
 |---|---|
-| `thy1016/moongard` | token 核与四段门 |
+| `thy1016/moongard` | token 核、会话助手与四段门 |
 | `thy1016/moongard/memstore` | 内存账本(测试与单机用) |
 | `thy1016/moongard/style/handler` | 回调方言(具名回调,免写 async) |
-| `thy1016/moongard/adapter/mooncry` | 真加密面(HMAC-SHA256 / AES-GCM) |
+| `thy1016/moongard/adapter/mooncry` | 真加密面(HMAC-SHA256 / AES-GCM / Ed25519) |
 
-**状态**:0.2.0。本版包含 `RefreshStore` 与 `AuthProtocol` 的破坏性接口
-重构；0.x 实验期,API 仍可能随反馈调整;未经独立安全审计。
-设计决策表(D-G1~G20)见 [spec.md](spec.md);注册表页:
+**状态**:0.3.0。本版包含存储 trait async+Result、Signer/Verifier 拆分、
+线形 v1/kid 信封、会话 sid 绑定、AuthProtocol 覆盖 refresh、Guard 不透明化
+与 hooks fail-closed 等破坏性重构；0.x 实验期,API 仍可能随反馈调整;未经
+独立安全审计。设计决策表(D-G1~G20)见 [spec.md](spec.md);注册表页:
 [thy1016/moongard on mooncakes.io](https://mooncakes.io/docs/thy1016/moongard)。
 
 ## 特性
 
-- **token 核**:双 token 签发/校验/带门校验,定序 JSON + base64url
-  线形,HMAC 签名;时间与熵全参数注入(核心零时钟零随机)。
-- **旋转语义**:refresh 的消费、重放撤族与后继入账由 `RefreshStore::rotate`
-  一次原子事务完成;已用票再现判定为重放(reuse detection),整族 refresh
-  撤销(token family revocation);`next_jti` 已存在时零消费报
-  `NextCollision`。
-- **四段门**:段段审计、拒绝短路带拒因;回调方言 / 标签钩子 / 泛型
-  钩子三种接入方式。
-- **五个 trait 换挡位**:Signer、Cipher、AuthProtocol、
-  RefreshStore、RevocationStore——`AuthProtocol` 只能把凭据解包为待验
-  `SignedPayload`,核心仍固定执行验签、claims、时间窗与 typ 校验。
+- **token 核**:双 token 签发/校验/带门校验,线形
+  `v1.<kid>.<base64url(定序 JSON)>.<base64url(mac)>`;HMAC/Ed25519 等算法
+  经 `Signer`/`Verifier` 换挡,`KeyRingVerifier` 支持旧钥/新钥并行宽限期;
+  时间与熵全参数注入(核心零时钟零随机)。
+- **claims**:固定字段 `sub/sid/iss/aud/iat/exp/typ/jti`;`sid` 绑定会话族
+  (与 refresh family_id 对齐,空串表示非会话票);`exp <= iat` 与负 TTL
+  等异常一律 fail-closed。
+- **旋转语义**:refresh 的消费、重放撤族与后继入账由
+  `RefreshStore::rotate` 一次原子事务完成(async + `Result`);已用票再现
+  判定为重放(reuse detection),整族 refresh 撤销;`next_jti` 已存在时
+  零消费报 `NextCollision`;`sweep_after(now, grace_ms)` 覆盖 drift 窗口。
+- **会话助手**:`issue_session` 一次签发绑 sid 的 access+refresh 并入账;
+  `revoke_session` 一次撤 refresh 族 + 按族吊销 access + 指定 jti。
+- **四段门**:段段审计、拒绝短路带拒因;hooks 显式返回
+  `Result[_, HookError]`,resolve/dispatch/audit/存储任一失败都 fail-closed;
+  `Guard` 字段不透明,只能经 `Guard::new` 构造;回调方言 / 标签钩子 /
+  泛型钩子三种接入方式。
+- **六个 trait 换挡位**:Signer、Verifier、Cipher、AuthProtocol、
+  RefreshStore、RevocationStore——`AuthProtocol` 按 `TokenType` 只把凭据
+  解包为待验 `SignedPayload`,access 与 refresh 均可换信封;核心仍固定执行
+  验签、claims、时间窗与 typ 校验。
 - **预制回调与运行时换装**:名单准入、回声派工、审计三形现成;
-  FlexDoor `swap_*` 运行时替换,即时生效。
+  `FlexDoor` 不透明字段 + `swap_*` 运行时替换,即时生效。
 
 ## 安装
 
 ```bash
-moon add thy1016/moongard@0.2.0
+moon add thy1016/moongard@0.3.0
 ```
 
 消费包 `moon.pkg` 按需添加 import:`thy1016/moongard`(`@moongard`),
@@ -62,15 +73,38 @@ let config = @moongard.GuardConfig::make(
   access_ttl_ms=60000L,
   refresh_ttl_ms=600000L,
 )
-let signer : &@moongard.Signer = @mooncry.HmacSha256Signer::new(session_key)
-// 签发:时间与熵(jti)由调用方注入
+let signer = @mooncry.HmacSha256Signer::new(session_key)
+// 签发:时间与熵(jti)由调用方注入;登录建议用 issue_session(见下)
 let access = @moongard.issue(config, signer, now, "alice", @moongard.TokenType::Access, jti_a)
 let refresh = @moongard.issue(config, signer, now, "alice", @moongard.TokenType::Refresh, jti_r)
 // 业务门:typ 不对即拒
 match @moongard.verify_for(config, signer, now, access.token, @moongard.TokenType::Access) {
-  Ok(claims) => // claims.sub 即主体
+  Ok(claims) => // claims.sub / claims.sid
   Err(e) => // 拒因:过期/签名不符/型不符……
 }
+```
+
+### 登录会话与吊销
+
+```moonbit
+let s = @moongard.issue_session(
+  config, signer, store, now, "alice", family_id, access_jti, refresh_jti,
+)
+// s.access / s.refresh 均带 sid=family_id,refresh 记录已入账
+@moongard.revoke_session(store, revocations, family_id, access_jti, expires_at)
+// 撤 refresh 族 + 按族吊销 access + 指定 access jti
+```
+
+### 多钥轮换(KeyRing)
+
+```moonbit
+let old_key = @mooncry.HmacSha256Signer::with_kid(old_key_bytes, "k-old")
+let new_key = @mooncry.HmacSha256Signer::with_kid(new_key_bytes, "k-new")
+let ring = @moongard.KeyRingVerifier::new([
+  ("k-old", old_key),
+  ("k-new", new_key),
+])
+// 签发切 new_key;旧钥在宽限期内保留,过期后从 ring 移除
 ```
 
 ### 四段门(三种接入方式)
@@ -83,29 +117,38 @@ pub impl @handler.DoorHandler for MyDoor with admit(self : MyDoor, sub : String)
 pub impl @handler.DoorHandler for MyDoor with dispatch(self : MyDoor, sub : String, req : Json) -> Json { ... }
 pub impl @handler.DoorHandler for MyDoor with audit(self : MyDoor, e : @moongard.AuditEvent) -> Unit { ... }
 
-let door = @handler.mount(config=config, signer=signer,
+let door = @handler.mount(config=config, verifier=verifier,
                           revocations=revocations, handler=my_door)
 let resp = door.run(now, access_token, req)
 ```
 
-方式二,标签钩子:audit 可省(省略即吞流):
+方式二,标签钩子:hooks 显式返回 `Result[_, HookError]`,audit 可省
+(省略即吞流):
 
 ```moonbit
 let door = @moongard.Guard::new(
-  config=config, signer=signer, revocations=revocations,
-  resolve=async fn(sub : String) -> User? { ... },        // sub → 主体
-  dispatch=async fn(u : User, req : Req) -> Resp { ... }, // 业务到达
+  config=config, verifier=verifier, revocations=revocations,
+  resolve=async fn(sub : String) -> Result[User?, @moongard.HookError] {
+    Ok(load_user(sub)) // Err(HookError::Failed(...)) = fail-closed
+  },
+  dispatch=async fn(u : User, req : Req) -> Result[Resp, @moongard.HookError] {
+    Ok(handle(u, req))
+  },
 )
 ```
 
 方式三,挂审计与认证信封换挡:每段落一行审计事件;`protocol=` 可换
-凭据解包协议(缺省 bearer token),输出仍由核心固定验签:
+凭据解包协议(缺省 bearer token),`extract(raw, typ)` 同时覆盖 access 与
+refresh,输出仍由核心固定验签:
 
 ```moonbit
 let door = @moongard.Guard::new(
-  config=config, signer=signer, revocations=revocations,
+  config=config, verifier=verifier, revocations=revocations,
   resolve=..., dispatch=...,
-  audit=async fn(e : @moongard.AuditEvent) -> Unit { ... },
+  audit=async fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+    log(e)
+    Ok(())
+  },
   protocol=my_protocol,
 )
 ```
@@ -113,13 +156,16 @@ let door = @moongard.Guard::new(
 ### 换发与旋转
 
 ```moonbit
-match @moongard.refresh(config, signer, store, now, refresh_token, next_jti) {
-  Ok(r) => // 新 refresh 到手;access 用 issue() 另发
-  Err(@moongard.RefreshErr::Replayed(family)) => // 重放:全族已自动作废
+match @moongard.refresh(config, signer, signer, store, now, refresh_token, next_jti) {
+  Ok(r) => // 新 refresh 到手(sid 继承 family);access 用 issue/issue_with_sid 另发
+  Err(@moongard.RefreshErr::Replayed(family)) => // 重放:refresh 全族已自动作废
+  Err(@moongard.RefreshErr::Store(_)) => // 存储故障:fail-closed,可重试/告警
   Err(@moongard.RefreshErr::Verify(@moongard.VerifyErr::Expired(_))) => // 转登录,重新认证
   ...
 }
 ```
+
+`refresh` 为 async 函数(存储 trait 为 async + `Result`)。
 
 ### 预制回调与运行时换装
 
@@ -151,13 +197,17 @@ moon run examples/signer_swap          # 换 verify 算法三幕(HMAC-SHA512/CMA
 | 入口(`@moongard`) | 作用 |
 |---|---|
 | `GuardConfig::make(issuer~, audience~, access_ttl_ms~, refresh_ttl_ms~)` | 配置(drift 默认 5000ms) |
-| `issue(config, signer, now, sub, typ, jti)` | 签发(纯函数) |
-| `verify(config, signer, now, token)` | 校验(任一 typ) |
-| `verify_for(config, signer, now, token, typ)` | 带门校验 |
-| `refresh(config, signer, store, now, token, next_jti)` | 换发(旋转 + 重放撤全族) |
-| `Guard::new(config~, signer~, revocations~, resolve~, dispatch~, audit?, protocol?)` | 四段门单构造点 |
+| `issue(config, signer, now, sub, typ, jti)` | 签发(纯函数,sid 空) |
+| `issue_with_sid(config, signer, now, sub, typ, jti, sid)` | 签发并绑定会话族号 |
+| `issue_session(config, signer, store, now, sub, family_id, access_jti, refresh_jti)` | async 登录:双票 + 入账 |
+| `revoke_session(store, revocations, family_id, access_jti, expires_at)` | async 登出:按族吊销 |
+| `verify(config, verifier, now, token)` | 校验(任一 typ) |
+| `verify_for(config, verifier, now, token, typ)` | 带门校验 |
+| `refresh(config, signer, verifier, store, now, token, next_jti, protocol?)` | async 换发(旋转 + 重放撤全族) |
+| `Guard::new(config~, verifier~, revocations~, resolve~, dispatch~, audit?, protocol?)` | 四段门单构造点 |
 | `Guard::run(now, token, req)` | 过门 |
-| trait 五位 | `Signer` `Cipher` `RefreshStore` `RevocationStore` `AuthProtocol` |
+| `KeyRingVerifier::new(keys)` | 多钥校验环(旧钥/新钥宽限) |
+| trait 六位 | `Signer` `Verifier` `Cipher` `RefreshStore` `RevocationStore` `AuthProtocol` |
 
 | 入口(`@handler`) | 作用 |
 |---|---|
@@ -169,54 +219,65 @@ moon run examples/signer_swap          # 换 verify 算法三幕(HMAC-SHA512/CMA
 
 | 入口(`@mooncry` / `@memstore`) | 作用 |
 |---|---|
-| `HmacSha256Signer::new(key)` | 签名面(RFC 4231 KAT 过 trait) |
+| `HmacSha256Signer::new(key)` / `with_kid(key, kid)` | HMAC 签名+验签 |
+| `Ed25519Signer::new(seed)` / `Ed25519Signer::with_kid` | Ed25519 签名(+验签) |
+| `Ed25519Verifier::new(public)` / `with_kid(public, kid)` | Ed25519 纯验签器 |
 | `AesGcmCipher::new(key)` | AEAD 密封面 |
-| `MemRefreshStore::new / sweep`、`MemRevocationStore::new` | 内存账本 |
+| `MemRefreshStore::new / sweep / sweep_after` | 内存族谱账本(async trait) |
+| `MemRevocationStore::new / sweep` | 内存吊销表(async trait) |
 
 ## 错误面
 
 ```
-VerifyErr   Malformed(线形/编码/定型败) · BadMac(签名不符/篡改)
-            · Expired(claims) · NotYetValid(claims) · WrongIssuer(claims)
-            · WrongAudience(claims) · WrongType(claims)
+VerifyErr   Malformed(线形/编码/定型败) · BadMac(签名/kid 不符或篡改)
+            · Expired(claims;含 exp<=iat) · NotYetValid(claims)
+            · WrongIssuer(claims) · WrongAudience(claims) · WrongType(claims)
+StoreError  Backend(message)(存储故障;核心一律 fail-closed)
+HookError   Failed(message)(resolve/dispatch/audit 钩子失败;fail-closed)
 RefreshErr  Verify(内含 VerifyErr;Expired = 重新认证信号)
             · UnknownToken(mac 过但账本无记录) · Replayed(family)(已撤族)
             · Revoked(claims) · NextCollision(后继 jti 已存在,零消费)
-GuardErr    Verify(内含) · Revoked · Unresolved(sub)
+            · Store(StoreError)
+GuardErr    Verify(内含) · Revoked(含族吊销) · Unresolved(sub)
+            · Store(StoreError) · Resolve(HookError) · Dispatch(HookError)
+            · Audit(HookError)
 ```
 
-语义三条:核心面全 `Result`/`Option` 化,无 abort 无 trap;mac 校验前
-的错误不携带载荷,mac 后的错误携带 claims 供审计;拒绝一律无 oracle。
+语义四条:核心面全 `Result`/`Option` 化,无 abort 无 trap;mac 校验前
+的错误不携带载荷,mac 后的错误携带 claims 供审计;拒绝一律无 oracle;
+存储/钩子/审计失败一律 fail-closed。
 
 ## 设计边界
 
 四段顺序与拒绝短路固定。默认 bearer 校验由核心固定链完成；开放
 `AuthProtocol` 只能把外部凭据解包为未认证的 `SignedPayload`，不能直接
-返回 Claims。`Signer` 与存储实现仍是可信计算基——恶意 plugin 可以自行
-放行，文档承诺限定为“协议不能跳过核心验证链”。
+返回 Claims。`Signer` / `Verifier` 与存储实现仍是可信计算基——恶意
+plugin 可以自行放行，文档承诺限定为“协议不能跳过核心验证链”。
 
 | 扩展点 | 形 |
 |---|---|
-| `Signer` / `Cipher` / `AuthProtocol`(算法/信封协议面) | trait |
-| `RefreshStore` / `RevocationStore`(多式共享状态) | trait |
-| `resolve` / `dispatch` / `audit`(单钩子) | 闭包 |
+| `Signer` / `Verifier` / `Cipher` / `AuthProtocol`(算法/信封协议面) | trait |
+| `RefreshStore` / `RevocationStore`(多式共享状态,async + Result) | trait |
+| `resolve` / `dispatch` / `audit`(单钩子,Result + HookError) | 闭包 |
 | TTL / drift / issuer / audience | 字段配置 |
 | 核心验证序、Claims 形状、typ 门、refresh 原子消费语义 | **钉死** |
 
 已知边界(0.x):`Cipher` 与 AES-GCM adapter 是独立能力，认证/refresh
 主链尚未调用它，也未实现生产记录加密或 rekey；refresh 重放只撤 refresh
-family，access 由独立 `RevocationStore` 管理；CMAC / Ed25519 未随
-`adapter/mooncry` 出厂，`signer_swap` 只是用 mooncry 原语在示例内封装
-Signer。未经独立安全审计——公网部署请配合信道层 PFS 并自行评审。
+family，access 的即时失效由 `RevocationStore`(含按 sid 的族吊销)与
+`revoke_session` 管理，消费方在重放分支应按需调用；CMAC 未随
+`adapter/mooncry` 出厂(`signer_swap` 内自行封装),Ed25519 已出厂。
+未经独立安全审计——公网部署请配合信道层 PFS 并自行评审。
 
 ## 测试与验证
 
 ```bash
-moon test --target native        # 73 项测试
+moon test --target native        # 83 项测试
 ```
 
-覆盖 token 核线形边界、旋转与账本、四段管线、回调方言与换装;含
-RFC 4231 HMAC 已知答案向量。四个示例即文档,可直接运行
+覆盖 token 核线形/转义/整数边界、旋转与账本、会话族吊销、四段管线与
+钩子 fail-closed、回调方言与换装;含 RFC 4231 HMAC 已知答案向量与
+Ed25519/AES-GCM 负向测试。四个示例即文档,可直接运行
 (`moon run examples/<名称> --target native`)。
 
 ## 许可证

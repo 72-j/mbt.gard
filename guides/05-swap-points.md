@@ -1,43 +1,55 @@
-# 05 · 五换挡位与 adapter 编写
+# 05 · 换挡位与 adapter 编写
 
-moongard 有五个 trait 换挡位。判据一条:**部署期换算法/实现 → trait;
+moongard 有六个 trait 换挡位。判据一条:**部署期换算法/实现 → trait;
 运行期换行为 → 回调;调数值 → 字段;安全语义 → 钉死**(柔性规程
 D-G20)。
 
 | 位 | trait | 缺省/参考实现 |
 |---|---|---|
-| 算法 | `Signer`(sign/verify) | adapter/mooncry `HmacSha256Signer` |
+| 签名 | `Signer`(key_id/sign) | adapter/mooncry `HmacSha256Signer` / `Ed25519Signer` |
+| 验签 | `Verifier`(verify(kid, payload, mac)) | 同上 + 只持公钥的 `Ed25519Verifier`;`KeyRingVerifier` 多钥环 |
 | AEAD | `Cipher`(seal/open) | adapter/mooncry `AesGcmCipher` |
-| refresh 存储 | `RefreshStore`(put/get/rotate/revoke_family) | memstore |
-| 吊销存储 | `RevocationStore`(revoked/revoke) | memstore |
-| 认证信封 | `AuthProtocol`(extract_access → SignedPayload) | 核心 `TokenProtocol` |
+| refresh 存储 | `RefreshStore`(async put/get/rotate/revoke_family → Result) | memstore(含 sweep/sweep_after) |
+| 吊销存储 | `RevocationStore`(async revoked/revoke + 族吊销,带 expires_at) | memstore |
+| 认证信封 | `AuthProtocol`(extract(raw, typ) → SignedPayload) | 核心 `TokenProtocol` |
 
-## 编写一个 Signer(以 Ed25519 为例)
+## 编写一个 Signer / Verifier(以 Ed25519 为例)
 
 ```moonbit
 ///|
-struct Ed25519Signer {
+pub struct MyEd25519Signer {
   seed : Bytes     // 签名私钥(32B seed)
   public : Bytes   // 验签公钥
+  kid : String     // 密钥标识(轮换用)
 }
 
 ///|
-impl @moongard.Signer for Ed25519Signer with sign(self, payload) -> Bytes {
+pub impl @moongard.Signer for MyEd25519Signer with fn key_id(self) -> String {
+  self.kid
+}
+
+///|
+pub impl @moongard.Signer for MyEd25519Signer with fn sign(self, payload) -> Bytes {
   @lib.ed25519_sign(self.seed, payload)
 }
 
 ///|
-impl @moongard.Signer for Ed25519Signer with verify(self, payload, mac) -> Bool {
-  @lib.ed25519_verify(self.public, payload, mac)
+pub impl @moongard.Verifier for MyEd25519Signer with fn verify(
+  self, kid : String, payload : Bytes, mac : Bytes,
+) -> Bool {
+  kid == self.kid && @lib.ed25519_verify(self.public, payload, mac)
 }
 ```
 
 要点:
 
 - `pub impl`(**带 pub**)——裸 impl 包私有,跨包不可见([4018] 教训)。
-- verify 用常量时比较(`@lib.bytes_equal`),别用 `==` 直比大数组。
-- 非对称形注意:`Signer` trait 是"自签自验"的对称形;纯验签方
-  (只持公钥)直接调 `ed25519_verify`,不走本 trait。
+- 验签用常量时比较(`@lib.bytes_equal`),别用 `==` 直比大数组;kid 必须
+  与票据携带的 `kid` 一致(不符即拒)。
+- 非对称形:`Signer` 只签、`Verifier` 只验;纯验签方用只持公钥的
+  `@mooncry.Ed25519Verifier`,`adapter/mooncry` 已出厂
+  `Ed25519Signer`/`Ed25519Verifier`。轮换时把新旧 verifier 装进
+  `@moongard.KeyRingVerifier` 即可并行宽限。
 
 ## 编写一个 Cipher
 
@@ -67,20 +79,20 @@ impl @moongard.Cipher for ChaChaCipher with open(
 
 ```moonbit
 ///|
-pub impl @moongard.RefreshStore for CouchStore with put(
+pub impl @moongard.RefreshStore for CouchStore with fn put(
   self, jti : String, record : @moongard.RefreshRecord,
-) -> Unit {
-  // 异步库:内部写队列,daemon 泵消费(存储位保持同步色)
+) -> Result[Unit, @moongard.StoreError] {
+  // trait 方法为 async;实现 fn 体在 async 上下文执行,直接 await/返回 Result
   ...
 }
 
-pub impl @moongard.RefreshStore for CouchStore with rotate(
+pub impl @moongard.RefreshStore for CouchStore with fn rotate(
   self,
   old_jti : String,
   next_jti : String,
   issued_at : Int64,
   expires_at : Int64,
-) -> @moongard.RotateOutcome {
+) -> Result[@moongard.RotateOutcome, @moongard.StoreError] {
   // 必须在一个事务/Lua/CAS 中完成:
   // Missing / Revoked / Replayed+revoke_family / NextCollision /
   // Rotated(后继新记录,与 store.get(next_jti) 逐字段一致;旧票 used=true)
@@ -88,9 +100,11 @@ pub impl @moongard.RefreshStore for CouchStore with rotate(
 }
 ```
 
-同步色约定:存储 trait 为同步——异步库在实现里走内部队列/写穿透,
-由消费方的泵驱动,trait 面不引 async。多实例 deploy 必须让 `rotate` 与
-`revoke_family` 在同一线性化状态机上执行；否则不能宣称一次性旋转。
+异步 + 错误约定:存储 trait 方法均为 async + `Result[_, StoreError]`;
+故障显式上抛,核心一律 fail-closed(不静默放行)。`RevocationStore` 的
+`revoke/revoke_family` 带 `expires_at` 墓碑期限,`revoked/family_revoked`
+按 `now` 判定。多实例部署必须让 `rotate` 与 `revoke_family` 在同一线性化
+状态机上执行；否则不能宣称一次性旋转。
 
 ## 信道位(外置)
 
@@ -113,7 +127,7 @@ PBKDF2/Argon2 是口令拉伸器,**永不进 token 校验路**(校验高频,快�
 ```moonbit
 let door = @moongard.Guard::new(
   config=config,
-  signer=my_ed25519_signer,     // 换算法
+  verifier=my_ed25519_verifier, // 换算法/换钥环
   revocations=my_couch_store,   // 换存储
   protocol=my_protocol,         // 换协议(可省)
   resolve=..., dispatch=..., audit=...,

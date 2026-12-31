@@ -3,24 +3,31 @@
 本文件记录 MoonGard 的显著变更。格式参照 Keep a Changelog;
 版本遵循语义化版本(0.x 为实验期,API 仍可能随反馈调整)。
 
-## 0.2.0（2026-12-29）
+## 0.3.0（未发布）
 
-### Changed
+### Changed（破坏性）
 
-- **refresh 存储契约原子化**：`RefreshStore` 删除公开 `mark_used`，新增
-  单次 `rotate(old_jti, next_jti, issued_at, expires_at) -> RotateOutcome`；
-  `refresh()` 只根据 `Rotated / Replayed / Revoked / Missing /
-  NextCollision` 分支，不再由核心拼 `get → mark → put`。`RefreshErr` 增
-  `NextCollision`。多实例存储必须以事务、Lua 或等价 CAS 兑现原子契约。
-- **AuthProtocol 收口为信封解包器**：新增 `SignedPayload { payload, mac }`；
-  `AuthProtocol::verify_access(...) -> Claims` 改为
-  `extract_access(raw) -> SignedPayload`。`Guard::run` 在协议解包后无条件
-  执行核心固定链 `Signer.verify → claims → iss/aud/时间窗/typ`，自定义协议
-  不能再直接认领 Claims。`Signer` 与 Store 实现仍属于可信计算基。
-- **安全边界文档回灌**：明确 refresh 重放只撤 refresh family、access 走
-  独立吊销表；`Cipher`/AES-GCM 尚未接入认证与 refresh 主链；CMAC/Ed25519
-  示例只自建 Signer 封装，密码学原语来自 mooncry。
-
+- **存储 trait 改 async + Result**：`RefreshStore`(put/get/rotate/revoke_family)
+  与 `RevocationStore` 全部 async 且返回 `Result[_, StoreError]`；新增
+  `StoreError::Backend(String)`；`RefreshErr`/`GuardErr` 增 `Store(StoreError)`
+  并一律 fail-closed。`RevocationStore::revoke/revoke_family` 带
+  `expires_at` 墓碑期限，新增 `family_revoked`；`MemRefreshStore::sweep_after(now, grace_ms)`
+  覆盖 drift 窗口，`MemRevocationStore::sweep` 清过期墓碑。
+- **Signer/Verifier 拆分与线形 v1/kid**：`Signer` 仅 `key_id/sign`，
+  `Verifier` 仅 `verify(kid, payload, mac)`；线形改为
+  `v1.<kid>.<payload>.<mac>`；新增 `KeyRingVerifier` 支持新旧钥并行宽限；
+  `issue` 接受 `Signer`、校验接受 `Verifier`，`refresh` 需同时传二者；
+  `Guard`/`mount` 的 `signer~` 参数更名为 `verifier~`。
+- **Ed25519 出厂**：`adapter/mooncry` 新增 `Ed25519Signer`（可导出公钥）与
+  只持公钥的 `Ed25519Verifier`；HMAC 支持 `with_kid`。
+- **会话 sid 绑定**：`Claims` 增 `sid` 字段；新增 `issue_with_sid`、
+  `issue_session`（双票+入账）、`revoke_session`（登出撤族）；Guard 吊销
+  阶段同时查 jti 与 `sid` 族墓碑。
+- **AuthProtocol 覆盖 refresh**：`extract_access(raw)` 改为
+  `extract(raw, typ)`；`refresh(..., protocol?)` 支持自定义信封承载 refresh。
+- **Guard/FlexDoor 不透明与 hooks fail-closed**：两结构字段改私有；hooks
+  返回 `Result[_, HookError]`；`GuardErr` 增 `Resolve/Dispatch/Audit(HookError)`
+  与 `Store(StoreError)`；任一钩子或审计失败即拒绝并短路。
 - **编码/解码热路径去分配**：`jstr` 与 base64url 编码改用 `StringView` 直接
   写入 `StringBuilder`，去掉逐字符 `to_owned` 临时分配；`split_dot` 与
   `b64url_decode` 改用 `StringView` 零拷贝；补 0..64 字节往返测试。
@@ -44,6 +51,27 @@
 - **时间窗异常兜底**：`iat`/`exp` 严格解析覆盖 Int64 边界与溢出/下溢；
   `exp <= iat` 的票一律按 `Expired` 拒；负 TTL 在 `issue`/`refresh` 处
   归零；负 `allowed_drift_ms` 按 0 处理。
+- **文档/CI**：修正安装命令与 RefreshErr 嵌套模式示例；CI 静态门补四示例
+  wasm 运行；adapter 测试补 RFC 4231 其余向量、AES-GCM 负向与 Ed25519/
+  KeyRing 覆盖。
+
+## 0.2.0（2026-12-29）
+
+### Changed
+
+- **refresh 存储契约原子化**：`RefreshStore` 删除公开 `mark_used`，新增
+  单次 `rotate(old_jti, next_jti, issued_at, expires_at) -> RotateOutcome`；
+  `refresh()` 只根据 `Rotated / Replayed / Revoked / Missing /
+  NextCollision` 分支，不再由核心拼 `get → mark → put`。`RefreshErr` 增
+  `NextCollision`。多实例存储必须以事务、Lua 或等价 CAS 兑现原子契约。
+- **AuthProtocol 收口为信封解包器**：新增 `SignedPayload { payload, mac }`；
+  `AuthProtocol::verify_access(...) -> Claims` 改为
+  `extract_access(raw) -> SignedPayload`。`Guard::run` 在协议解包后无条件
+  执行核心固定链 `Signer.verify → claims → iss/aud/时间窗/typ`，自定义协议
+  不能再直接认领 Claims。`Signer` 与 Store 实现仍属于可信计算基。
+- **安全边界文档回灌**：明确 refresh 重放只撤 refresh family、access 走
+  独立吊销表；`Cipher`/AES-GCM 尚未接入认证与 refresh 主链；CMAC/Ed25519
+  示例只自建 Signer 封装，密码学原语来自 mooncry。
 
 ## 0.1.3（2026-12-29）
 

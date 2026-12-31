@@ -21,29 +21,42 @@ audit       全程每段一行 AuditEvent,拒绝短路带拒因
 ```moonbit
 let door = @moongard.Guard::new(
   config=config,
-  signer=signer,
+  verifier=verifier,
   revocations=revocations,
-  resolve=async fn(sub : String) -> User? { ... },      // None = 陌生人拒
-  dispatch=async fn(u : User, req : Req) -> Resp { ... },
-  audit=async fn(e : @moongard.AuditEvent) -> Unit { ... }, // 可省,省略 = 吞流
-  protocol=my_protocol,                                   // 可省,省略 = bearer token
+  resolve=async fn(sub : String) -> Result[User?, @moongard.HookError] {
+    Ok(load_user(sub)) // Ok(None) = 陌生人拒;Err = fail-closed
+  },
+  dispatch=async fn(u : User, req : Req) -> Result[Resp, @moongard.HookError] {
+    Ok(handle(u, req))
+  },
+  audit=async fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+    Ok(())
+  }, // 可省,省略 = 吞流(Ok)
+  protocol=my_protocol, // 可省,省略 = bearer token
 )
-let resp = door.run(now_ms(), access_token, req)  // 泛型 TReq/TResp 任意
+let resp = door.run(now_ms(), access_token, req) // 泛型 TReq/TResp 任意
 ```
 
 - 主体型 `TSubj` 泛型:你的 User/Session 结构直接用,框架不假设任何
   用户库(类型从 `resolve` 钩子推断,免 turbofish)。
-- `audit` 不可失败:返回 `Unit`,写败是 sink 自己的事,管线不被拖死。
-- 业务错误**不走** `GuardErr`——dispatch 的失败语义由你的 `Resp` 自己
-  表达(如 `Result` 内嵌),框架只管认证拒。
+- hooks 显式返回 `Result[_, HookError]`:resolve/dispatch/audit 任一失败都
+  fail-closed(`GuardErr::Resolve/Dispatch/Audit`),不静默放行。
+- `Guard` 字段不透明:只能经 `Guard::new` 构造,外部不可篡改内部钩子/
+  配置/协议槽。
+- 业务错误仍**不走** `GuardErr`——dispatch 的 `Resp` 可自行表达业务失败;
+  `HookError` 只代表钩子基础设施失败(查库/审计 sink 故障等)。
 
-## GuardErr 三形
+## GuardErr 形状
 
 | 错误 | 段 | 含义 |
 |---|---|---|
 | `Verify(VerifyErr)` | verify | 票不合法(过期/篡改/型错……内含细节) |
-| `Revoked` | revocation | 票在吊销表(登出/紧急下线) |
+| `Revoked` | revocation | 票或会话族在吊销表(登出/紧急下线) |
 | `Unresolved(sub)` | resolve | 主体装载失败(查无此人) |
+| `Store(StoreError)` | revocation | 吊销存储故障(fail-closed) |
+| `Resolve(HookError)` | resolve | resolve 钩子失败(fail-closed) |
+| `Dispatch(HookError)` | dispatch | dispatch 钩子失败(fail-closed) |
+| `Audit(HookError)` | audit | 审计 sink 失败(fail-closed) |
 
 ## 认证信封换挡(AuthProtocol)
 
@@ -52,26 +65,28 @@ trait,构造时挂上;**协议只能交付待验 payload/mac,不能直接返回 
 
 ```moonbit
 pub(open) trait AuthProtocol {
-  async fn extract_access(
+  async fn extract(
     self : Self,
     raw : String,
+    typ : TokenType,
   ) -> Result[SignedPayload, VerifyErr]
 }
 
 // 例:自定义 "v2|token" 信封,只剥前缀并解出 payload/mac
-pub impl AuthProtocol for PrefixProtocol with extract_access(self, raw) {
+pub impl AuthProtocol for PrefixProtocol with extract(self, raw, typ) {
   let token = strip_v2_prefix(raw)
-  decode_to_signed_payload(token) // SignedPayload{ payload, mac }
+  decode_to_signed_payload(token) // SignedPayload{ kid, payload, mac }
 }
 ```
 
-Guard 随即将 `SignedPayload` 送入核心固定链:`Signer.verify → claims
-解析 → iss/aud → 时间窗 → typ == Access`。协议不能跳过或提前认定 Claims。
-`Signer` 本身仍是可信实现;恶意 Signer 可以自行放行,框架不承诺阻止可信
-计算基主动作恶。
+Guard 与 `refresh(..., protocol=...)` 随即把 `SignedPayload` 送入核心固定链:
+`Verifier.verify(kid, payload, mac) → claims 解析 → iss/aud → 时间窗 →
+typ 校验`。协议不能跳过或提前认定 Claims;`extract(raw, typ)` 同时覆盖
+access 与 refresh。`Verifier` 本身仍是可信实现;恶意实现可以自行放行,
+框架不承诺阻止可信计算基主动作恶。
 
-注意:协议在**构造期钉死**,不做运行时协商(降级攻击面);refresh 旋转
-不属于 `AuthProtocol`。换信封不改变续命策略。
+注意:协议在**构造期钉死**,不做运行时协商(降级攻击面)。换信封不改变
+续命策略。
 
 ## 与回调方言的关系
 
