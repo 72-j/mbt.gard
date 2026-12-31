@@ -342,3 +342,73 @@ async test "fault: revoke_session 部分失败后可用同参数幂等重试" {
     _ => abort("重试后 access jti 墓碑应已落")
   }
 }
+
+///|
+/// revoked 正常但 family_revoked 故障:验证按 sid 查族失败同样 fail-closed。
+struct FamilyCheckFailStore {}
+
+///|
+pub impl @moongard.RevocationStore for FamilyCheckFailStore with fn revoked(
+  _self,
+  _jti : String,
+  _now : Int64,
+) -> Result[Bool, @moongard.StoreError] {
+  Ok(false)
+}
+
+///|
+pub impl @moongard.RevocationStore for FamilyCheckFailStore with fn revoke(
+  _self,
+  _jti : String,
+  _expires_at : Int64,
+) -> Result[Unit, @moongard.StoreError] {
+  Ok(())
+}
+
+///|
+pub impl @moongard.RevocationStore for FamilyCheckFailStore with fn family_revoked(
+  _self,
+  _family_id : String,
+  _now : Int64,
+) -> Result[Bool, @moongard.StoreError] {
+  Err(@moongard.StoreError::Backend("family check down"))
+}
+
+///|
+pub impl @moongard.RevocationStore for FamilyCheckFailStore with fn revoke_family(
+  _self,
+  _family_id : String,
+  _expires_at : Int64,
+) -> Result[Unit, @moongard.StoreError] {
+  Ok(())
+}
+
+///|
+async test "fault: 按 sid 查族吊销故障 → GuardErr::Store 且审计 store_error" {
+  g2_log.events.clear()
+  let store : &@moongard.RevocationStore = FamilyCheckFailStore::{ }
+  let door = g2_guard(store)
+  let token = match
+    @moongard.issue_with_sid(
+      g1_config(),
+      g1_signer(),
+      1000000L,
+      "alice",
+      @moongard.TokenType::Access,
+      "jti-fam-err",
+      "fam-err",
+    ) {
+    Ok(t) => t
+    Err(_) => abort("issue_with_sid 应成功")
+  }
+  let out = door.run(1000000L, token.token, "hi")
+  assert_true(
+    out is Err(@moongard.GuardErr::Store(@moongard.StoreError::Backend(_))),
+  )
+  assert_eq(g2_log.events.length(), 2)
+  assert_eq(g2_log.events[0].stage, "verify")
+  assert_true(g2_log.events[0].ok)
+  assert_eq(g2_log.events[1].stage, "revocation")
+  assert_false(g2_log.events[1].ok)
+  assert_eq(g2_log.events[1].detail, "store_error")
+}
