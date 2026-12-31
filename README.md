@@ -280,7 +280,8 @@ moon run examples/signer_swap          # 换 verify 算法三幕(HMAC-SHA512/CMA
 
 | 入口(`@conformance`) | 作用 |
 |---|---|
-| `check_refresh_store_v1(store, prefix)` / `check_revocation_store_v1(revocations, prefix)` | 存储协议 v1 跨实现一致性检查 |
+| `check_refresh_store_v1(store, prefix)` / `check_revocation_store_v1(revocations, prefix)` | 存储协议 v1 跨实现一致性检查（有违约即 abort） |
+| `refresh_store_v1_problems(store, prefix)` / `revocation_store_v1_problems(revocations, prefix)` | 收集全部违约项不 abort（返回 `Array[String]`） |
 
 ## 错误面
 
@@ -355,7 +356,7 @@ plugin 可以自行放行，文档承诺限定为“协议不能跳过核心验�
 ## 测试与验证
 
 ```bash
-moon test --target native        # 123 项测试
+moon test --target native        # 125 项测试
 ```
 
 覆盖 token 核线形/转义/整数边界、签发入参校验、旋转与账本、重复 jti 冲突、

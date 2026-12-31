@@ -1,15 +1,29 @@
 // protocol_v1.mbt — 存储协议 v1 跨实现一致性检查(RefreshStore/RevocationStore)
 
 ///|
-/// 存储协议 v1 一致性检查(RefreshStore):以 trait 对象验证字段不变式与
-/// rotate 原子契约。调用方应传入全新存储,或保证 `prefix` 命名空间未被占用。
-pub async fn check_refresh_store_v1(
+/// 把收集到的问题合并后 abort(空数组 = 通过)。
+fn abort_problems(problems : Array[String]) -> Unit {
+  if problems.is_empty() {
+    return
+  }
+  let sb = StringBuilder()
+  for p in problems {
+    sb.write(p)
+    sb.write("\n")
+  }
+  abort(sb.to_string())
+}
+
+///|
+/// 存储协议 v1 一致性检查实现(RefreshStore):把违约项收集进 `problems`,不 abort。
+async fn refresh_store_v1_collect(
   store : &@moongard.RefreshStore,
   prefix : String,
+  problems : Array[String],
 ) -> Unit noraise {
   let require : (Bool, String) -> Unit = fn(cond, msg) {
     if !cond {
-      abort("refresh store v1: \{msg}")
+      problems.push("refresh store v1: \{msg}")
     }
   }
   let mk : (String, String, Int64, Int64, Bool, Bool) -> @moongard.RefreshRecord = fn(
@@ -164,15 +178,39 @@ pub async fn check_refresh_store_v1(
 }
 
 ///|
-/// 存储协议 v1 一致性检查(RevocationStore):验证 jti/族墓碑的 TTL 端点、
-/// 幂等重写与键空间隔离。调用方应保证 `prefix` 命名空间未被占用。
-pub async fn check_revocation_store_v1(
+/// 存储协议 v1 问题收集(RefreshStore):返回全部违约项,不 abort;空数组即通过。
+/// 调用方应传入全新存储,或保证 `prefix` 命名空间未被占用。
+pub async fn refresh_store_v1_problems(
+  store : &@moongard.RefreshStore,
+  prefix : String,
+) -> Array[String] noraise {
+  let problems : Array[String] = []
+  refresh_store_v1_collect(store, prefix, problems)
+  problems
+}
+
+///|
+/// 存储协议 v1 一致性检查(RefreshStore):以 trait 对象验证字段不变式与
+/// rotate 原子契约;有违约即 abort。需要一次收集全部违约项改用
+/// `refresh_store_v1_problems`。调用方应传入全新存储,或保证 `prefix`
+/// 命名空间未被占用。
+pub async fn check_refresh_store_v1(
+  store : &@moongard.RefreshStore,
+  prefix : String,
+) -> Unit noraise {
+  abort_problems(refresh_store_v1_problems(store, prefix))
+}
+
+///|
+/// 存储协议 v1 一致性检查实现(RevocationStore):把违约项收集进 `problems`,不 abort。
+async fn revocation_store_v1_collect(
   revocations : &@moongard.RevocationStore,
   prefix : String,
+  problems : Array[String],
 ) -> Unit noraise {
   let require : (Bool, String) -> Unit = fn(cond, msg) {
     if !cond {
-      abort("revocation store v1: \{msg}")
+      problems.push("revocation store v1: \{msg}")
     }
   }
   let jti = "\{prefix}-jti"
@@ -238,4 +276,27 @@ pub async fn check_revocation_store_v1(
     Ok(false) => ()
     _ => require(false, "revoke 不应创建同键族墓碑")
   }
+}
+
+///|
+/// 存储协议 v1 问题收集(RevocationStore):返回全部违约项,不 abort;空数组即通过。
+/// 调用方应保证 `prefix` 命名空间未被占用。
+pub async fn revocation_store_v1_problems(
+  revocations : &@moongard.RevocationStore,
+  prefix : String,
+) -> Array[String] noraise {
+  let problems : Array[String] = []
+  revocation_store_v1_collect(revocations, prefix, problems)
+  problems
+}
+
+///|
+/// 存储协议 v1 一致性检查(RevocationStore):验证 jti/族墓碑的 TTL 端点、
+/// 幂等重写与键空间隔离;有违约即 abort。需要一次收集全部违约项改用
+/// `revocation_store_v1_problems`。调用方应保证 `prefix` 命名空间未被占用。
+pub async fn check_revocation_store_v1(
+  revocations : &@moongard.RevocationStore,
+  prefix : String,
+) -> Unit noraise {
+  abort_problems(revocation_store_v1_problems(revocations, prefix))
 }

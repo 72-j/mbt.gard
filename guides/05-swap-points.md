@@ -106,8 +106,9 @@ pub impl @moongard.RefreshStore for CouchStore with fn revoke_family(
 
 本契约在 spec 中定名为 **存储协议 v1**（字段不变式以规范表为准；
 `conformance/check_refresh_store_v1` / `check_revocation_store_v1` 供任意
-适配器复用，仓库测试对 Mem*Store 执行）。适配器自有 Redis/CouchDB 线格式
-单独带 schema version，不向 `RefreshRecord` 塞版本字段。
+适配器复用，仓库测试对 Mem*Store 执行；需要一次收集全部违约项不 abort 时用
+`refresh_store_v1_problems` / `revocation_store_v1_problems`）。适配器自有
+Redis/CouchDB 线格式单独带 schema version，不向 `RefreshRecord` 塞版本字段。
 
 边界(G):`MemRefreshStore`/`MemRevocationStore` 是单进程参考实现(不是跨线程
 生产存储,内部字段私有,核心不引入锁);记录加密与 rekey 归持久化适配器

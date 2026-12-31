@@ -10,6 +10,10 @@ pub async fn check_refresh_store_v1(&@moongard.RefreshStore, String) -> Unit nor
 
 pub async fn check_revocation_store_v1(&@moongard.RevocationStore, String) -> Unit noraise
 
+pub async fn refresh_store_v1_problems(&@moongard.RefreshStore, String) -> Array[String] noraise
+
+pub async fn revocation_store_v1_problems(&@moongard.RevocationStore, String) -> Array[String] noraise
+
 // Errors
 
 // Types and methods

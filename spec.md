@@ -117,8 +117,9 @@ adapter(D-G6 同构)——YAGNI,不预铺。
 
 所有存储 trait 方法均为 `async + noraise + Result[_, StoreError]`。跨实现一致性
 测试住在 `conformance/`：任何适配器可用 `&RefreshStore` / `&RevocationStore`
-运行 `check_refresh_store_v1` / `check_revocation_store_v1`；仓库测试对
-`MemRefreshStore` / `MemRevocationStore` 执行同一套检查。`rotate` 返回的
+运行 `check_refresh_store_v1` / `check_revocation_store_v1`（首错 abort），
+或 `refresh_store_v1_problems` / `revocation_store_v1_problems` 一次收集全部
+违约项；仓库测试对 `MemRefreshStore` / `MemRevocationStore` 执行同一套检查。`rotate` 返回的
 `Rotated` 后继必须继承旧 `family_id`/`sub`；核心会复核非空，若存储违约返回空值，
 按 `RefreshErr::Issue(EmptySid/EmptySub)` 拒绝（此时 `rotate` 已执行、旧票已消费）。
 
