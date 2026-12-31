@@ -720,3 +720,72 @@ async test "G1 换发校验:旧票 sub 为空返回 Issue(EmptySub)" {
     _ => abort("旧票 sub 为空应 Issue(EmptySub)")
   }
 }
+
+///|
+async test "G1 重放优先于后继冲突:已用旧票 + 占用 next_jti → Replayed 撤族" {
+  let mem = @memstore.MemRefreshStore::new()
+  let store : &@moongard.RefreshStore = mem
+  let first = login(store, "fam-replay", "jti-rp-1")
+  let _ = login(store, "fam-other", "jti-taken")
+  let _ = match
+    @moongard.refresh(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      1000001L,
+      first.token,
+      "jti-rp-2",
+    ) {
+    Ok(r) => r
+    Err(_) => abort("首次换发应成功")
+  }
+  match
+    @moongard.refresh(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      1000002L,
+      first.token,
+      "jti-taken",
+    ) {
+    Err(@moongard.RefreshErr::Replayed(fam)) => assert_eq(fam, "fam-replay")
+    _ => abort("重放应优先于后继冲突返回 Replayed")
+  }
+  let old = must_get(store, "jti-rp-1")
+  assert_true(old.revoked)
+  let taken = must_get(store, "jti-taken")
+  assert_eq(taken.family_id, "fam-other")
+  assert_false(taken.revoked)
+  assert_false(taken.used)
+}
+
+///|
+async test "G1 已撤旧票优先于后继冲突:Revoked 零消费不碰占用项" {
+  let mem = @memstore.MemRefreshStore::new()
+  let store : &@moongard.RefreshStore = mem
+  let first = login(store, "fam-rev", "jti-rev-1")
+  let _ = login(store, "fam-other", "jti-taken2")
+  must_revoke_family(store, "fam-rev")
+  match
+    @moongard.refresh(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      1000001L,
+      first.token,
+      "jti-taken2",
+    ) {
+    Err(@moongard.RefreshErr::Revoked(c)) => assert_eq(c.jti, "jti-rev-1")
+    _ => abort("已撤旧票应优先返回 Revoked")
+  }
+  let old = must_get(store, "jti-rev-1")
+  assert_true(old.revoked)
+  assert_false(old.used)
+  let taken = must_get(store, "jti-taken2")
+  assert_eq(taken.family_id, "fam-other")
+  assert_false(taken.revoked)
+  assert_false(taken.used)
+}
