@@ -62,6 +62,12 @@ pub extend GuardErr with Eq::{not_equal, equal}
 pub extend GuardErr with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
+pub extend GuardDualErr with Eq::{not_equal, equal}
+
+///|
+pub extend GuardDualErr with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
 pub extend AuditEvent with Eq::{not_equal, equal}
 
 ///|

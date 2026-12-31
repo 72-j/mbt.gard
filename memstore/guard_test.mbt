@@ -793,3 +793,118 @@ async test "G2 自定义协议空 sub:按 Malformed 拒且审计 malformed" {
   assert_eq(g2_log.events.length(), 1)
   assert_eq(g2_log.events[0].detail, "malformed")
 }
+
+///|
+async test "G2 双失败:错误分支审计失败返回 AuditFailed 保留主因" {
+  let revocations = @memstore.MemRevocationStore::new()
+  let door = @moongard.Guard::new(
+    config=g1_config(),
+    verifier=g1_signer(),
+    revocations~,
+    resolve=fn(name : String) -> Result[DUser?, @moongard.HookError] {
+      if name == "resolve-fail" {
+        Err(@moongard.HookError::Failed("resolve down"))
+      } else {
+        Ok(Some({ name, }))
+      }
+    },
+    dispatch=fn(
+      u : DUser,
+      req : String,
+    ) -> Result[String, @moongard.HookError] {
+      if req == "dispatch-fail" {
+        Err(@moongard.HookError::Failed("dispatch down"))
+      } else {
+        Ok(u.name)
+      }
+    },
+    audit=fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+      if e.ok {
+        Ok(())
+      } else {
+        Err(@moongard.HookError::Failed("audit down"))
+      }
+    },
+  )
+  // verify Malformed + 审计失败
+  match door.run(1000000L, "nodot", "hi") {
+    Err(@moongard.GuardErr::AuditFailed(dual)) => {
+      assert_true(
+        dual.primary
+        is @moongard.GuardErr::Verify(@moongard.VerifyErr::Malformed(_)),
+      )
+      assert_true(dual.audit is @moongard.HookError::Failed("audit down"))
+    }
+    _ => abort("verify 失败+审计失败应为 AuditFailed")
+  }
+  // revoked + 审计失败
+  let revoked_token = must_issue(
+    g1_config(),
+    g1_signer(),
+    1000000L,
+    "alice",
+    @moongard.TokenType::Access,
+    "jti-dual-rev",
+  )
+  let _ = revocations.revoke("jti-dual-rev", 2000000L)
+  match door.run(1000000L, revoked_token.token, "hi") {
+    Err(@moongard.GuardErr::AuditFailed(dual)) =>
+      assert_true(dual.primary is @moongard.GuardErr::Revoked)
+    _ => abort("revoked+审计失败应为 AuditFailed")
+  }
+  // resolve 钩子错误 + 审计失败
+  let res_token = must_issue(
+    g1_config(),
+    g1_signer(),
+    1000000L,
+    "resolve-fail",
+    @moongard.TokenType::Access,
+    "jti-dual-res",
+  )
+  match door.run(1000000L, res_token.token, "hi") {
+    Err(@moongard.GuardErr::AuditFailed(dual)) =>
+      assert_true(dual.primary is @moongard.GuardErr::Resolve(_))
+    _ => abort("resolve 失败+审计失败应为 AuditFailed")
+  }
+  // dispatch 钩子错误 + 审计失败
+  let disp_token = must_issue(
+    g1_config(),
+    g1_signer(),
+    1000000L,
+    "alice",
+    @moongard.TokenType::Access,
+    "jti-dual-disp",
+  )
+  match door.run(1000000L, disp_token.token, "dispatch-fail") {
+    Err(@moongard.GuardErr::AuditFailed(dual)) =>
+      assert_true(dual.primary is @moongard.GuardErr::Dispatch(_))
+    _ => abort("dispatch 失败+审计失败应为 AuditFailed")
+  }
+  // Store 错误 + 审计失败
+  let failing_door = @moongard.Guard::new(
+    config=g1_config(),
+    verifier=g1_signer(),
+    revocations=FailingRevocationStore::{ },
+    resolve=fn(name : String) -> Result[DUser?, @moongard.HookError] {
+      Ok(Some({ name, }))
+    },
+    dispatch=fn(
+      _u : DUser,
+      _req : String,
+    ) -> Result[String, @moongard.HookError] {
+      Ok("ok")
+    },
+    audit=fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+      if e.ok {
+        Ok(())
+      } else {
+        Err(@moongard.HookError::Failed("audit down"))
+      }
+    },
+  )
+  match failing_door.run(1000000L, disp_token.token, "hi") {
+    Err(@moongard.GuardErr::AuditFailed(dual)) =>
+      assert_true(dual.primary is @moongard.GuardErr::Store(_))
+    _ => abort("Store 失败+审计失败应为 AuditFailed")
+  }
+}

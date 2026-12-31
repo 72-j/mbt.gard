@@ -11,7 +11,16 @@ pub(all) enum HookError {
 }
 
 ///|
-/// 守护拒错(认证/管线面)。
+/// Guard 双失败:原始段错误(primary)与审计失败(audit)同时发生。
+#derive(Eq, Debug)
+pub(all) struct GuardDualErr {
+  primary : GuardErr
+  audit : HookError
+}
+
+///|
+/// 守护拒错(认证/管线面)。Audit 仅表示审计失败本身;错误分支中审计也
+/// 失败时返回 AuditFailed(结构化双错误,fail-closed 且保留排障主因)。
 #derive(Eq, Debug)
 pub(all) enum GuardErr {
   Verify(VerifyErr)
@@ -21,6 +30,7 @@ pub(all) enum GuardErr {
   Resolve(HookError)
   Dispatch(HookError)
   Audit(HookError)
+  AuditFailed(GuardDualErr)
 }
 
 ///|
@@ -124,6 +134,14 @@ async fn[TSubj, TReq, TResp] Guard::emit_checked(
 }
 
 ///|
+fn audit_dual(primary : GuardErr, audit_err : GuardErr) -> GuardErr {
+  match audit_err {
+    GuardErr::Audit(audit) => GuardErr::AuditFailed({ primary, audit, })
+    other => other
+  }
+}
+
+///|
 /// 校验错误的审计短码(不携带载荷,防敏感物进审计)。
 fn verify_detail(e : VerifyErr) -> String {
   match e {
@@ -187,7 +205,7 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
           detail: verify_detail(e),
         }) {
         Ok(_) => ()
-        Err(audit_err) => return Err(audit_err)
+        Err(audit_err) => return Err(audit_dual(GuardErr::Verify(e), audit_err))
       }
       return Err(GuardErr::Verify(e))
     }
@@ -215,7 +233,7 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
           detail: "store_error",
         }) {
         Ok(_) => ()
-        Err(audit_err) => return Err(audit_err)
+        Err(audit_err) => return Err(audit_dual(GuardErr::Store(e), audit_err))
       }
       return Err(GuardErr::Store(e))
     }
@@ -230,7 +248,7 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
         detail: "revoked",
       }) {
       Ok(_) => ()
-      Err(audit_err) => return Err(audit_err)
+      Err(audit_err) => return Err(audit_dual(GuardErr::Revoked, audit_err))
     }
     return Err(GuardErr::Revoked)
   }
@@ -249,7 +267,8 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
             detail: "store_error",
           }) {
           Ok(_) => ()
-          Err(audit_err) => return Err(audit_err)
+          Err(audit_err) =>
+            return Err(audit_dual(GuardErr::Store(e), audit_err))
         }
         return Err(GuardErr::Store(e))
       }
@@ -265,7 +284,7 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
         detail: "family_revoked",
       }) {
       Ok(_) => ()
-      Err(audit_err) => return Err(audit_err)
+      Err(audit_err) => return Err(audit_dual(GuardErr::Revoked, audit_err))
     }
     return Err(GuardErr::Revoked)
   }
@@ -292,7 +311,8 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
           detail: "unresolved",
         }) {
         Ok(_) => ()
-        Err(audit_err) => return Err(audit_err)
+        Err(audit_err) =>
+          return Err(audit_dual(GuardErr::Unresolved(claims.sub), audit_err))
       }
       return Err(GuardErr::Unresolved(claims.sub))
     }
@@ -306,7 +326,8 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
           detail: "hook_error",
         }) {
         Ok(_) => ()
-        Err(audit_err) => return Err(audit_err)
+        Err(audit_err) =>
+          return Err(audit_dual(GuardErr::Resolve(hook_err), audit_err))
       }
       return Err(GuardErr::Resolve(hook_err))
     }
@@ -334,7 +355,8 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
           detail: "hook_error",
         }) {
         Ok(_) => ()
-        Err(audit_err) => return Err(audit_err)
+        Err(audit_err) =>
+          return Err(audit_dual(GuardErr::Dispatch(hook_err), audit_err))
       }
       return Err(GuardErr::Dispatch(hook_err))
     }

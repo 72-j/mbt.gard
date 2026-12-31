@@ -212,6 +212,10 @@ pub async fn snippet_guard_error(
     Err(@moongard.GuardErr::Resolve(e)) => Err("resolve: \{e.to_repr()}")
     Err(@moongard.GuardErr::Dispatch(e)) => Err("dispatch: \{e.to_repr()}")
     Err(@moongard.GuardErr::Audit(e)) => Err("audit: \{e.to_repr()}")
+    Err(@moongard.GuardErr::AuditFailed(dual)) =>
+      Err(
+        "audit_failed(primary=\{dual.primary.to_repr()}, audit=\{dual.audit.to_repr()})",
+      )
   }
 }
 
