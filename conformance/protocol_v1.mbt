@@ -36,6 +36,10 @@ pub async fn check_refresh_store_v1(
     Ok(None) => require(false, "get 应返回写入记录")
     Err(_) => require(false, "get 应成功")
   }
+  match store.get("\{prefix}-unknown") {
+    Ok(None) => ()
+    _ => require(false, "未知键 get 应返回 Ok(None)")
+  }
   match store.put(old_jti, mk("other", "mallory", 1L, 2L, false, false)) {
     Err(@moongard.StoreError::Conflict(_)) => ()
     _ => require(false, "重复 put 应返回 Conflict")
@@ -47,6 +51,10 @@ pub async fn check_refresh_store_v1(
   match store.rotate("\{prefix}-missing", "\{prefix}-m2", 100L, 1000L) {
     Ok(@moongard.RotateOutcome::Missing) => ()
     _ => require(false, "rotate 无记录应 Missing")
+  }
+  match store.get("\{prefix}-m2") {
+    Ok(None) => ()
+    _ => require(false, "Missing 不应写入后继")
   }
   let taken_rec = mk("\{prefix}-taken-fam", "bob", 100L, 1000L, false, false)
   match store.put(taken_jti, taken_rec) {
@@ -113,6 +121,10 @@ pub async fn check_refresh_store_v1(
       _ => require(false, "Replayed 后族记录应可读")
     }
   }
+  match store.get("\{prefix}-ghost") {
+    Ok(None) => ()
+    _ => require(false, "Replayed 不应写入后继")
+  }
   match store.get(taken_jti) {
     Ok(Some(got)) =>
       require(!got.revoked && !got.used, "Replayed 不得波及其他族")
@@ -139,6 +151,15 @@ pub async fn check_refresh_store_v1(
   match store.get("\{prefix}-rev-next") {
     Ok(None) => ()
     _ => require(false, "Revoked 不应写入后继")
+  }
+  match store.revoke_family(rev_family) {
+    Ok(_) => ()
+    Err(_) => require(false, "revoke_family 重复调用应幂等成功")
+  }
+  match store.get(taken_jti) {
+    Ok(Some(got)) =>
+      require(!got.revoked && !got.used, "revoke_family 不得波及其他族")
+    _ => require(false, "revoke_family 后 taken 应可读")
   }
 }
 
@@ -203,6 +224,10 @@ pub async fn check_revocation_store_v1(
   match revocations.family_revoked(fam, 3500L) {
     Ok(true) => ()
     _ => require(false, "重写后的族期限应生效")
+  }
+  match revocations.revoked(fam, 2500L) {
+    Ok(false) => ()
+    _ => require(false, "revoke_family 不应创建同键 jti 墓碑")
   }
   let other = "\{prefix}-other"
   match revocations.revoke(other, 500L) {
