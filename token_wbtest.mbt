@@ -808,3 +808,21 @@ test "G0 GuardConfig 访问器读回校验值" {
   assert_eq(config.access_ttl_ms(), 60000L)
   assert_eq(config.refresh_ttl_ms(), 600000L)
 }
+
+///|
+test "G0 access_family_deadline 饱和到 Int64::MAX" {
+  let config = match
+    GuardConfig::make(
+      issuer="iss1",
+      audience="aud1",
+      access_ttl_ms=9223372036854775807L,
+      refresh_ttl_ms=1L,
+    ) {
+    Ok(config) => config
+    Err(_) => abort("饱和测试配置应合法")
+  }
+  assert_eq(
+    access_family_deadline(config, 9223372036854775807L - 5L),
+    9223372036854775807L,
+  )
+}

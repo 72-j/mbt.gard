@@ -607,3 +607,52 @@ async test "session: refresh_session 空 next_jti 返回 RefreshErr::Input" {
     _ => abort("空 next_jti 应 RefreshErr::Input(EmptyJti)")
   }
 }
+
+///|
+async test "session: issue_session 期限溢出返回 TimeOverflow" {
+  let store : &@moongard.RefreshStore = @memstore.MemRefreshStore::new()
+  assert_true(
+    @moongard.issue_session(
+      g1_config(),
+      g1_signer(),
+      store,
+      9223372036854775807L - 10L,
+      "alice",
+      "fam-of1",
+      "jti-a-of1",
+      "jti-r-of1",
+    )
+    is Err(@moongard.SessionErr::TimeOverflow),
+  )
+  let refresh_overflow = match
+    @moongard.GuardConfig::make(
+      issuer="iss1",
+      audience="aud1",
+      access_ttl_ms=1L,
+      refresh_ttl_ms=9223372036854775807L,
+    ) {
+    Ok(config) => config
+    Err(_) => abort("overflow 配置应合法")
+  }
+  assert_true(
+    @moongard.issue_session(
+      refresh_overflow,
+      g1_signer(),
+      store,
+      9223372036854775807L - 5L,
+      "alice",
+      "fam-of2",
+      "jti-a-of2",
+      "jti-r-of2",
+    )
+    is Err(@moongard.SessionErr::TimeOverflow),
+  )
+  match store.get("jti-r-of1") {
+    Ok(None) => ()
+    _ => abort("溢出失败不应入账 of1")
+  }
+  match store.get("jti-r-of2") {
+    Ok(None) => ()
+    _ => abort("溢出失败不应入账 of2")
+  }
+}
