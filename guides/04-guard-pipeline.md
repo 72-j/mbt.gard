@@ -37,6 +37,9 @@ let door = @moongard.Guard::new(
 let resp = door.run(now_ms(), access_token, req) // 泛型 TReq/TResp 任意
 ```
 
+> 可编译片段见仓内 `snippets/snippets.mbt`;钩子体无异步操作时写 `fn`
+> (避免 `unused_async` 告警),需要 await 时写 `async fn`。
+
 - 主体型 `TSubj` 泛型:你的 User/Session 结构直接用,框架不假设任何
   用户库(类型从 `resolve` 钩子推断,免 turbofish)。
 - hooks 显式返回 `Result[_, HookError]`:resolve/dispatch/audit 任一失败都

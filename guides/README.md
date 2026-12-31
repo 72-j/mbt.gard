@@ -1,8 +1,8 @@
 # MoonGard Guides
 
 按手感选路:初级两篇走回调方言,半小时上一门;高级三篇下到 token 核与
-六换挡位。所有代码均取自仓内可跑实况(测试与 `examples/`),命令皆可
-复制执行。
+六换挡位。所有代码均取自仓内可跑实况(测试、`examples/` 与编译门包
+`snippets/`),命令皆可复制执行。
 
 > 当前指南对应 0.3.0 API；从 0.2.0 升级时，存储 trait async+Result、
 > Signer/Verifier 拆分、线形 v1/kid、hooks Result 等破坏性迁移清单见

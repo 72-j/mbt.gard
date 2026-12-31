@@ -282,6 +282,8 @@ moon test --target native        # 87 项测试
 钩子 fail-closed、回调方言与换装;含 RFC 4231 HMAC 已知答案向量与
 Ed25519/AES-GCM 负向测试。四个示例即文档,可直接运行
 (`moon run examples/<名称> --target native`)。
+文档核心用法另有编译门包 `snippets/`(随 `moon check --deny-warn` 检查);
+钩子体无异步操作时写 `fn`(避免 unused_async),需要 await 时写 `async fn`。
 
 ## 许可证
 
