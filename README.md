@@ -103,6 +103,8 @@ let access = match @moongard.issue(config, signer, now, "alice", @moongard.Token
   Ok(token) => token
   Err(e) => // 入参非法,拒绝签发
 }
+// 仅演示 token 核:此 refresh 票无 sid 且未入 RefreshStore,不能用于 refresh;
+// 完整会话(双票+入账)请直接看下方 issue_session。
 let _refresh = match @moongard.issue(config, signer, now, "alice", @moongard.TokenType::Refresh, jti_r) {
   Ok(token) => token
   Err(e) => // 同上
@@ -197,7 +199,7 @@ let door = @moongard.Guard::new(
 
 ```moonbit
 match @moongard.refresh(config, signer, signer, store, now, refresh_token, next_jti) {
-  Ok(r) => // 新 refresh 到手(sid 继承 family);access 用 issue/issue_with_sid 另发
+  Ok(r) => // 新 refresh 到手(sid 继承 family);新 access 用 issue_with_sid(..., r.family_id) 重绑族号
   Err(@moongard.RefreshErr::Replayed(family)) => // 重放:refresh 全族已自动作废
   Err(@moongard.RefreshErr::Store(_)) => // 存储故障:fail-closed,可重试/告警
   Err(@moongard.RefreshErr::Verify(@moongard.VerifyErr::Expired(_))) => // 转登录,重新认证
@@ -243,7 +245,7 @@ moon run examples/signer_swap          # 换 verify 算法三幕(HMAC-SHA512/CMA
 | 入口(`@moongard`) | 作用 |
 |---|---|
 | `GuardConfig::make(issuer~, audience~, access_ttl_ms~, refresh_ttl_ms~, allowed_drift_ms?)` | 配置校验构造(Result[GuardConfig, ConfigError];drift 默认 5000ms) |
-| `issue(config, signer, now, sub, typ, jti)` | 签发(纯函数,Result;空 sub/jti 拒、期限溢出 TimeOverflow,sid 空) |
+| `issue(config, signer, now, sub, typ, jti)` | 纯签发不入账(Result;空 sub/jti 拒、期限溢出 TimeOverflow,sid 空);会话登录用 `issue_session` |
 | `issue_with_sid(config, signer, now, sub, typ, jti, sid)` | 签发并绑定会话族号(空 sid 拒) |
 | `issue_session(config, signer, store, now, sub, family_id, access_jti, refresh_jti)` | async 登录:双票 + 入账(Result[_, IssueSessionErr]) |
 | `revoke_session(store, revocations, family_id, access_jti, expires_at)` | async 登出:要求标识非空,三项 best-effort,错误聚合(Result[Unit, RevokeSessionErr]) |

@@ -36,6 +36,7 @@ pub fn snippet_issue_verify(
     Ok(issued) => issued
     Err(e) => return Err("签发失败: \{e.to_repr()}")
   }
+  // 仅演示 token 核:Refresh 票无 sid 且不入账,不能调 refresh;会话见 issue_session
   let _refresh = match
     @moongard.issue(
       config,

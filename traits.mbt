@@ -77,6 +77,9 @@ pub(all) struct RefreshRecord {
 /// - `Revoked(record)` 是拒绝时观察到的旧记录。
 /// - 等价判词：`Rotated(new_record)` 必须与操作刚结束后
 ///   `store.get(next_jti)` 的记录逐字段相同。
+/// - 后继 `family_id`/`sub` 必须继承旧记录且非空；若存储违约返回空值，
+///   核心在 `rotate` 返回复核后按 `Issue(EmptySid/EmptySub)` 拒绝，此时该次
+///   `rotate` 已执行、旧票已消费（属存储违约，见 `conformance` 一致性检查）。
 #derive(Eq, Debug)
 pub(all) enum RotateOutcome {
   /// 已写入 next_jti 的后继记录（family_id/sub 继承旧记录，used=false，

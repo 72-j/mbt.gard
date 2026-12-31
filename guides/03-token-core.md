@@ -83,7 +83,9 @@ access 短命、refresh 长命。access 过期后拿 refresh 换发,**旧 refres
 match @moongard.refresh(config, signer, signer, store, now, refresh_token, next_jti) {
   Ok(r) => {
     // r.refresh:新 refresh 票;旧票消费与后继入账已由 store.rotate 原子完成
-    // access 用 issue(config, signer, now, r.sub, Access, 新 jti) 另发
+    // 新 access 必须用 issue_with_sid(..., r.family_id) 重绑会话族,
+    // 否则 sid 为空,后续按族吊销覆盖不到它:
+    // issue_with_sid(config, signer, now, r.sub, Access, 新 jti, r.family_id)
   }
   Err(@moongard.RefreshErr::NextCollision) => // next_jti 已占用,旧票未消费
   Err(@moongard.RefreshErr::Verify(@moongard.VerifyErr::Expired(_))) => // refresh 也过期了:回握手重登录
@@ -106,6 +108,11 @@ match @moongard.refresh(config, signer, signer, store, now, old_token, "jti-new"
 
 登出/紧急下线同理:`store.revoke_family(family_id)` 一行走人。这里撤销的
 是 refresh family;access 票的即时失效仍由独立 `RevocationStore` 管理。
+> 换发后的新 access 仍须带同一族号:用 `issue_with_sid(config, signer, now,
+> r.sub, @moongard.TokenType::Access, 新 jti, r.family_id)` 签发;若改用
+> `issue(...)`,access 的 `sid` 为空,后续 `revoke_session`/
+> `revoke_session_family` 与重放触发的按族吊销都覆盖不到它。
+
 会话场景请用高层
 `refresh_session(config, signer, verifier, store, revocations, now, token, next_jti)`:
 底层委托同一个 `refresh`(不绑定第二个 Store);命中 `Replayed(family)` 时
@@ -117,7 +124,7 @@ match @moongard.refresh(config, signer, signer, store, now, old_token, "jti-new"
 match @moongard.refresh_session(
   config, signer, signer, store, revocations, now, refresh_token, next_jti,
 ) {
-  Ok(r) => // 正常换发:新 refresh 入同族
+  Ok(r) => // 正常换发:新 refresh 入同族;新 access 用 issue_with_sid(..., r.family_id) 重绑族号
   Err(@moongard.RefreshErr::Replayed(family)) => // refresh 族已撤,access 族也已强制吊销
   Err(@moongard.RefreshErr::RevokeFailed(errors)) => // 重放已确认但撤 access 族失败;可重试 revoke_session
   Err(e) => // 其他错误
