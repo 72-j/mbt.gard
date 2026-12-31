@@ -41,9 +41,13 @@ pub(all) enum VerifyErr {
 /// 签发错误:空 sub/jti/sid 校验失败,或 session 流转中的存储错误。
 #derive(Eq, Debug)
 pub(all) enum IssueErr {
+  /// 主体 sub 为空。
   EmptySub
+  /// 令牌 jti 为空。
   EmptyJti
+  /// 会话族号 sid/family_id 为空。
   EmptySid
+  /// 入账/存储失败(含 `StoreError::Conflict`)。
   Store(StoreError)
 }
 

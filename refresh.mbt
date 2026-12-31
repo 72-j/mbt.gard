@@ -8,13 +8,21 @@
 /// 换发错误。Verify(Expired) 即"回握手"信号(A0 语义,由消费方解释)。
 #derive(Eq, Debug)
 pub(all) enum RefreshErr {
+  /// 校验失败;`Verify(Expired)` 即回握手信号。
   Verify(VerifyErr)
+  /// mac 合法但账本无记录(不出自本账本)。
   UnknownToken
+  /// 已用票再现:重放,参数为被撤 refresh 族号。
   Replayed(String)
+  /// 族已撤,携带观察到的旧票 claims。
   Revoked(Claims)
+  /// 后继 jti 已存在:零消费冲突。
   NextCollision
+  /// 存储后端故障。
   Store(StoreError)
+  /// 签发入参或后继 family_id/sub 非法。
   Issue(IssueErr)
+  /// `refresh_session` 重放时撤 access 族失败;含聚合的存储错误。
   RevokeFailed(Array[StoreError])
 }
 
