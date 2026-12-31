@@ -316,11 +316,12 @@ refresh family(不绑定第二个存储)，access 的即时失效由
 ## 测试与验证
 
 ```bash
-moon test --target native        # 89 项测试
+moon test --target native        # 90 项测试
 ```
 
 覆盖 token 核线形/转义/整数边界、签发入参校验、旋转与账本、重复 jti 冲突、
-会话族吊销与撤族聚合、refresh_session 重放撤 access 族、四段管线与
+会话族吊销与撤族聚合、refresh_session 重放撤 access 族与低层 refresh 边界、
+四段管线与
 钩子 noraise/fail-closed、回调方言与换装;含 RFC 4231 HMAC 已知答案向量与
 Ed25519/AES-GCM 负向测试。四个示例即文档,可直接运行
 (`moon run examples/<名称> --target native`)。

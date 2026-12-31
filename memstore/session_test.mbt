@@ -397,3 +397,57 @@ async test "session: refresh_session 重放撤族存储失败返回 RevokeFailed
     _ => abort("重放但撤族失败应返回 RevokeFailed")
   }
 }
+
+///|
+async test "session: 低层 refresh 重放只撤 refresh 族,不触 access 族" {
+  let mem = @memstore.MemRefreshStore::new()
+  let store : &@moongard.RefreshStore = mem
+  let revocations = @memstore.MemRevocationStore::new()
+  let rev : &@moongard.RevocationStore = revocations
+  let issued = match
+    @moongard.issue_session(
+      g1_config(),
+      g1_signer(),
+      store,
+      1000000L,
+      "alice",
+      "fam-low1",
+      "jti-a-low1",
+      "jti-r-low1",
+    ) {
+    Ok(s) => s
+    Err(_) => abort("issue_session 应成功")
+  }
+  let _ = match
+    @moongard.refresh(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      1000001L,
+      issued.refresh.token,
+      "jti-r-low2",
+    ) {
+    Ok(r) => r
+    Err(_) => abort("首次换发应成功")
+  }
+  match
+    @moongard.refresh(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      1000002L,
+      issued.refresh.token,
+      "jti-r-low3",
+    ) {
+    Err(@moongard.RefreshErr::Replayed(family)) => assert_eq(family, "fam-low1")
+    _ => abort("重放应返回 Replayed")
+  }
+  match rev.family_revoked("fam-low1", 1000002L) {
+    Ok(false) => ()
+    _ => abort("低层 refresh 不应写 access 族墓碑")
+  }
+  let door = g2_guard(rev)
+  assert_true(door.run(1000002L, issued.access.token, "hi") is Ok(_))
+}
