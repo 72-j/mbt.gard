@@ -200,6 +200,9 @@ fn verify_signed(
     Some(c) => c
     None => return Err(VerifyErr::Malformed("载荷非定型 claims"))
   }
+  if claims.sub.is_empty() || claims.jti.is_empty() {
+    return Err(VerifyErr::Malformed("claims 标识为空"))
+  }
   if claims.iss != config.issuer {
     return Err(VerifyErr::WrongIssuer(claims))
   }

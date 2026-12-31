@@ -760,3 +760,41 @@ test "G0 verify 时间比较饱和:exp+drift 溢出按 MAX 不误拒" {
   let token = sign_claims_for_test(far)
   assert_true(verify(config, signer, 9223372036854775807L, token) is Ok(_))
 }
+
+///|
+test "G0 校验拒绝空标识:空 sub/jti 统一按 Malformed 拒" {
+  let config = g0_config()
+  let signer = g0_signer()
+  let empty_sub : Claims = {
+    sub: "",
+    sid: "",
+    iss: "iss1",
+    aud: "aud1",
+    iat: 1000000L,
+    exp: 1060000L,
+    typ: TokenType::Access,
+    jti: "jti-es",
+  }
+  let tok_sub = sign_claims_for_test(empty_sub)
+  assert_true(verify(config, signer, 1000000L, tok_sub) is Err(Malformed(_)))
+  assert_true(
+    verify_for(config, signer, 1000000L, tok_sub, TokenType::Access)
+    is Err(Malformed(_)),
+  )
+  let empty_jti : Claims = {
+    sub: "alice",
+    sid: "",
+    iss: "iss1",
+    aud: "aud1",
+    iat: 1000000L,
+    exp: 1060000L,
+    typ: TokenType::Access,
+    jti: "",
+  }
+  let tok_jti = sign_claims_for_test(empty_jti)
+  assert_true(verify(config, signer, 1000000L, tok_jti) is Err(Malformed(_)))
+  assert_true(
+    verify_for(config, signer, 1000000L, tok_jti, TokenType::Access)
+    is Err(Malformed(_)),
+  )
+}

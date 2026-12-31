@@ -707,7 +707,7 @@ pub impl @moongard.AuthProtocol for EmptySubRefreshProtocol with fn extract(
 }
 
 ///|
-async test "G1 换发校验:旧票 sub 为空返回 Issue(EmptySub)" {
+async test "G1 换发校验:旧票 sub 为空由 verify 按 Malformed 拒" {
   let store : &@moongard.RefreshStore = @memstore.MemRefreshStore::new()
   match
     @moongard.refresh(
@@ -720,8 +720,8 @@ async test "G1 换发校验:旧票 sub 为空返回 Issue(EmptySub)" {
       "jti-next",
       protocol=EmptySubRefreshProtocol::{ },
     ) {
-    Err(@moongard.RefreshErr::Issue(@moongard.IssueErr::EmptySub)) => ()
-    _ => abort("旧票 sub 为空应 Issue(EmptySub)")
+    Err(@moongard.RefreshErr::Verify(@moongard.VerifyErr::Malformed(_))) => ()
+    _ => abort("旧票 sub 为空应由 verify 报 Malformed")
   }
 }
 

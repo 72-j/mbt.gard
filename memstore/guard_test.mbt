@@ -763,3 +763,33 @@ async test "G2 校验错误面:BadMac/Malformed 审计不带载荷(sub/jti 空)"
   assert_eq(g2_log.events[0].sub, "")
   assert_eq(g2_log.events[0].jti, "")
 }
+
+///|
+async test "G2 自定义协议空 sub:按 Malformed 拒且审计 malformed" {
+  g2_log.events.clear()
+  let door = @moongard.Guard::new(
+    config=g1_config(),
+    verifier=g1_signer(),
+    revocations=@memstore.MemRevocationStore::new(),
+    resolve=fn(name : String) -> Result[DUser?, @moongard.HookError] {
+      Ok(Some({ name, }))
+    },
+    dispatch=fn(
+      _u : DUser,
+      _req : String,
+    ) -> Result[String, @moongard.HookError] {
+      Ok("should-not-run")
+    },
+    audit=fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+      g2_log.events.push(e)
+      Ok(())
+    },
+    protocol=EmptySubRefreshProtocol::{ },
+  )
+  let out = door.run(1000000L, "any", "hi")
+  assert_true(
+    out is Err(@moongard.GuardErr::Verify(@moongard.VerifyErr::Malformed(_))),
+  )
+  assert_eq(g2_log.events.length(), 1)
+  assert_eq(g2_log.events[0].detail, "malformed")
+}
