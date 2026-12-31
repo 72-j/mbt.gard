@@ -5,14 +5,20 @@
 ## 1. 安装
 
 ```bash
-moon add thy1016/moongard
-moon add thy1016/moongard/adapter/mooncry   # 真加密面(HMAC-SHA256)
-moon add thy1016/moongard/memstore          # 内存账本(族谱/吊销表)
-moon add thy1016/moongard/style/handler     # 回调方言
+moon add thy1016/moongard   # 安装模块本体(子包随模块提供)
 ```
 
-消费包 `moon.pkg` 的 import 块加上对应路径,前缀分别为
-`@moongard` / `@mooncry` / `@memstore` / `@handler`。
+消费包 `moon.pkg` 的 import 块按需加上子包路径,前缀分别为
+`@moongard` / `@mooncry` / `@memstore` / `@handler`:
+
+```moonbit
+import {
+  "thy1016/moongard",
+  "thy1016/moongard/adapter/mooncry",   // 真加密面(HMAC-SHA256)
+  "thy1016/moongard/memstore",          // 内存账本(族谱/吊销表)
+  "thy1016/moongard/style/handler",     // 回调方言
+}
+```
 
 ## 2. 配置与签名者
 

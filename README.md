@@ -116,7 +116,7 @@ let door = @moongard.Guard::new(
 match @moongard.refresh(config, signer, store, now, refresh_token, next_jti) {
   Ok(r) => // 新 refresh 到手;access 用 issue() 另发
   Err(@moongard.RefreshErr::Replayed(family)) => // 重放:全族已自动作废
-  Err(@moongard.RefreshErr::Verify(Expired(_))) => // 转登录,重新认证
+  Err(@moongard.RefreshErr::Verify(@moongard.VerifyErr::Expired(_))) => // 转登录,重新认证
   ...
 }
 ```

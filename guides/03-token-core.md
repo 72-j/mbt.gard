@@ -53,7 +53,7 @@ match @moongard.refresh(config, signer, store, now, refresh_token, next_jti) {
     // access 用 issue(config, signer, now, r.sub, Access, 新 jti) 另发
   }
   Err(@moongard.RefreshErr::NextCollision) => // next_jti 已占用,旧票未消费
-  Err(@moongard.RefreshErr::Verify(Expired(_))) => // refresh 也过期了:回握手重登录
+  Err(@moongard.RefreshErr::Verify(@moongard.VerifyErr::Expired(_))) => // refresh 也过期了:回握手重登录
   Err(e) => // 其他拒
 }
 ```
