@@ -87,7 +87,38 @@ adapter(D-G6 同构)——YAGNI,不预铺。
 不变式:握手可插拔——`SessionKeys` 是唯一交换物,换挡 = 换 Handshake
 实现,记录层与上层零改(D-S1)。
 
-## 六、演进锚点总表
+## 六、存储协议 v1(RefreshStore / RevocationStore)
+
+核心与存储适配器间的语义契约定名为 **存储协议 v1**。不把 `protocol_version`
+字段塞进 `RefreshRecord`/`RotateOutcome`：版本号无法单独证明原子性，且
+序列化编码属于具体存储适配器；适配器自有 Redis/CouchDB 线格式单独带
+`schema_version`。版本演进与不兼容变更以本表与一致性检查为准。
+
+### RefreshStore v1 字段不变式
+
+| 对象/操作 | 不变式 |
+|---|---|
+| `RefreshRecord` | 字段 `family_id`/`sub`/`issued_at`/`expires_at`/`used`/`revoked`；`used=true` 表示已消费（再现即重放），`revoked=true` 表示族已撤 |
+| `put(jti, record)` | 新键写入并返回 `Ok`；已存在 `jti` 返回 `StoreError::Conflict` 且不覆盖原记录 |
+| `get(jti)` | 返回写入记录原样；未知 `jti` 返回 `Ok(None)`；存储故障返回 `Err(StoreError)` |
+| `rotate(old,next,ia,ea)` | 一次线性化操作：`Missing`(无旧记录) / `Revoked(observed)`(旧记录已撤，不写后继) / `Replayed(family)`(旧票 `used=true`，撤同族全部 refresh) / `NextCollision`(后继已存在，零消费零覆盖) / `Rotated(successor)`(旧票 `used=true`，后继写入 `next_jti`，`family_id`/`sub` 继承旧记录，`used=false`/`revoked=false`，`issued_at`/`expires_at` 等于入参且与 `get(next_jti)` 逐字段一致) |
+| `revoke_family(family)` | 撤销该族全部记录并返回 `Ok`；不得影响其他族 |
+
+### RevocationStore v1 字段不变式
+
+| 对象/操作 | 不变式 |
+|---|---|
+| `revoked(jti, now)` | 存在 jti 墓碑且 `now <= expires_at` 返回 `true`；无墓碑或过期返回 `false` |
+| `revoke(jti, expires_at)` | 写入/重写 jti 墓碑期限，幂等返回 `Ok` |
+| `family_revoked(family, now)` | 存在族墓碑且 `now <= expires_at` 返回 `true`；无墓碑或过期返回 `false` |
+| `revoke_family(family, expires_at)` | 写入/重写族墓碑期限，幂等返回 `Ok`；不得写同键 jti 墓碑 |
+
+所有存储 trait 方法均为 `async + noraise + Result[_, StoreError]`。跨实现一致性
+测试住在 `conformance/`：任何适配器可用 `&RefreshStore` / `&RevocationStore`
+运行 `check_refresh_store_v1` / `check_revocation_store_v1`；仓库测试对
+`MemRefreshStore` / `MemRevocationStore` 执行同一套检查。
+
+## 七、演进锚点总表
 
 | 维度 | 现状 | 升级形 | 不变式 |
 |---|---|---|---|

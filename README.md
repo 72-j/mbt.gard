@@ -16,7 +16,8 @@ refresh token rotation(原子一次性换发 + 重用检测 + 令牌族撤销)�
 | `thy1016/moongard` | token 核、会话助手与四段门 |
 | `thy1016/moongard/memstore` | 内存账本(测试与单机用) |
 | `thy1016/moongard/style/handler` | 回调方言(具名回调,免写 async) |
-| `thy1016/moongard/adapter/mooncry` | 真加密面(HMAC-SHA256 / AES-GCM / Ed25519) |
+| `thy1016/moongard/adapter/mooncry` | 真加密面(HMAC-SHA256 / Ed25519) |
+| `thy1016/moongard/conformance` | 存储协议 v1 跨实现一致性检查 `check_refresh_store_v1` / `check_revocation_store_v1` |
 
 **状态**:0.3.0。本版包含存储 trait async+Result、Signer/Verifier 拆分、
 线形 v1/kid 信封、会话 sid 绑定、AuthProtocol 覆盖 refresh、Guard 不透明化
@@ -344,7 +345,7 @@ best-effort，三项均尝试并聚合返回，可用同一参数幂等重试。
 ## 测试与验证
 
 ```bash
-moon test --target native        # 122 项测试
+moon test --target native        # 124 项测试
 ```
 
 覆盖 token 核线形/转义/整数边界、签发入参校验、旋转与账本、重复 jti 冲突、

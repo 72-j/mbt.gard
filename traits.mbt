@@ -60,9 +60,10 @@ pub(open) trait Cipher {
 }
 
 ///|
-/// refresh 族谱记录:同 family_id = 同一会话的历次 refresh 串
-/// (重放检测撤全族的底座,D-G3)。used = 已消费(再现即重放);
-/// revoked = 族被撤(盗用或登出)。公开的存储协议对象(显式版本化契约)。
+/// 存储协议 v1 协议对象:refresh 族谱记录。同 family_id = 同一会话的历次
+/// refresh 串(重放检测撤全族的底座,D-G3)。used = 已消费(再现即重放);
+/// revoked = 族被撤(盗用或登出)。版本号不属于本对象(序列化编码归具体
+/// 适配器线格式的 schema version)。
 #derive(Eq, Debug)
 pub(all) struct RefreshRecord {
   family_id : String
@@ -74,8 +75,9 @@ pub(all) struct RefreshRecord {
 }
 
 ///|
-/// refresh 原子旋转结果。`rotate` 必须在一个线性化操作内完成旧票判定、
-/// 重放撤族、后继冲突检查与账本更新；本枚举是框架唯一认可的旋转返回值。
+/// 存储协议 v1:refresh 原子旋转结果。`rotate` 必须在一个线性化操作内完成
+/// 旧票判定、重放撤族、后继冲突检查与账本更新；本枚举是框架唯一认可的
+/// 旋转返回值。
 ///
 /// 载荷契约：
 /// - `Rotated(record)` 是本次原子操作实际写入 `next_jti` 的后继新记录，
@@ -96,7 +98,7 @@ pub(all) enum RotateOutcome {
 }
 
 ///|
-/// 存储层错误。所有存储 trait 方法为 `noraise` 且以
+/// 存储协议 v1 存储层错误。所有存储 trait 方法为 `noraise` 且以
 /// `Result[_, StoreError]` 上报;核心遇错一律 fail-closed(认证/刷新拒绝,
 /// 不静默放行)。
 #derive(Eq, Debug)
@@ -107,12 +109,13 @@ pub(all) enum StoreError {
 }
 
 ///|
-/// refresh 存储面:旋转/重放检测的底座。方法均为 async + noraise + Result
-/// (远端存储不阻塞事件循环,故障有显式错误通道);`put` 对已存在的 `jti`
-/// 必须返回 `StoreError::Conflict`,不得覆盖原记录;
+/// 存储协议 v1:refresh 存储面(旋转/重放检测的底座)。方法均为 async +
+/// noraise + Result(远端存储不阻塞事件循环,故障有显式错误通道);`put` 对
+/// 已存在的 `jti` 必须返回 `StoreError::Conflict`,不得覆盖原记录;
 /// `rotate` 与 `revoke_family` 必须由同一线性化状态机实现——单进程存储用
 /// 临界区,多实例存储用事务、Lua 脚本或等价 CAS，核心不再自行拼
-/// `get → mark → put`。`rotate` 返回的 `Rotated` 载荷契约见 `RotateOutcome`。
+/// `get → mark → put`。`rotate` 返回的 `Rotated` 载荷契约见 `RotateOutcome`;
+/// 跨实现一致性检查见 `conformance` 包的 `check_refresh_store_v1`。
 pub(open) trait RefreshStore {
   async fn put(Self, jti : String, record : RefreshRecord) -> Result[
     Unit,
@@ -130,8 +133,10 @@ pub(open) trait RefreshStore {
 }
 
 ///|
-/// 吊销表:access 即时吊销/会话族吊销面。墓碑按 `expires_at` 过期
-/// (由存储自身按 now 判定或清扫),所有方法 async + Result + noraise。
+/// 存储协议 v1:吊销表(access 即时吊销/会话族吊销面)。墓碑按 `expires_at`
+/// 过期(由存储自身按 now 判定或清扫),所有方法 async + Result + noraise;
+/// jti 与 family 键空间隔离;跨实现一致性检查见 `conformance` 包
+/// `check_revocation_store_v1`。
 pub(open) trait RevocationStore {
   async fn revoked(Self, jti : String, now : Int64) -> Result[Bool, StoreError] noraise
   async fn revoke(Self, jti : String, expires_at : Int64) -> Result[

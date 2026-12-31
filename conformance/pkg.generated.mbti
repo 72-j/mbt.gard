@@ -1,0 +1,19 @@
+// Generated file, DON'T EDIT IT
+package "thy1016/moongard/conformance"
+
+import {
+  "thy1016/moongard",
+}
+
+// Values
+pub async fn check_refresh_store_v1(&@moongard.RefreshStore, String) -> Unit noraise
+
+pub async fn check_revocation_store_v1(&@moongard.RevocationStore, String) -> Unit noraise
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
