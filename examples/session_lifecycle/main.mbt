@@ -2,6 +2,7 @@
 // 运行:cd moongard && moon run examples/session_lifecycle --target native
 // access_ttl 故意给 30s 短档,时间全常量跳进(D-G2:核心零时钟零随机;
 // 生产 = 真钟 + CSPRNG)。展示三层语义:令牌有效期 / 旋转换发 / 登出吊销。
+// 第 3 幕用低层 refresh 并手动另发 access;重放自动撤 access 族的高层形见 walkthrough。
 
 ///|
 /// 校验拒的短因(审计友好,不倾倒载荷)。

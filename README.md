@@ -217,7 +217,7 @@ handler.swap_audit(audit=@handler.audit_collector(log=lines))
 
 ```bash
 moon run examples/walkthrough          # 全链六幕:登录/门/旋转/重放撤族(含 access)/篡改拒
-moon run examples/session_lifecycle    # 会话一生五幕:登录→过期→换发→登出
+moon run examples/session_lifecycle    # 会话一生五幕:登录→过期→低层 refresh 换发→登出
 moon run examples/handler_demo         # 回调方言三幕
 moon run examples/signer_swap          # 换 verify 算法三幕(HMAC-SHA512/CMAC/Ed25519)
 ```
