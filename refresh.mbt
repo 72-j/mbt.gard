@@ -85,8 +85,17 @@ pub async fn refresh(
     Missing => return Err(RefreshErr::UnknownToken)
     NextCollision => return Err(RefreshErr::NextCollision)
   }
+  // 后继复核(存储违约防线):spec 钉后继 family_id/sub 继承旧记录。空值
+  // 复核之外增 sub 一致性——核心只信已验签的 old.sub:存储返回的 sub 与
+  // 之不符(账面漂移、存储违约),按同一出口拒,不给主体 A 签主体 B 的票。
+  // family_id 不设一致性门:低层 issue() 票 sid 为空 + 带族账本是受支持
+  // 路径(login 夹具形,后继以记录族号为准),只复核非空。此时 rotate 已
+  // 执行、旧票已消费(fail-closed,与空值复核同出口)。
   if successor.family_id.is_empty() {
     return Err(RefreshErr::Issue(IssueErr::EmptySid))
+  }
+  if successor.sub.is_empty() || successor.sub != old.sub {
+    return Err(RefreshErr::Issue(IssueErr::EmptySub))
   }
   let issued = match
     issue_with_sid(

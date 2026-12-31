@@ -214,6 +214,9 @@ pub(all) enum RotateOutcome {
   Missing
   NextCollision
 }
+pub fn RotateOutcome::equal(Self, Self) -> Bool
+pub fn RotateOutcome::not_equal(Self, Self) -> Bool
+pub fn RotateOutcome::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SessionInputErr {

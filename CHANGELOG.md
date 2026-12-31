@@ -3,6 +3,21 @@
 本文件记录 MoonGard 的显著变更。格式参照 Keep a Changelog;
 版本遵循语义化版本(0.x 为实验期,API 仍可能随反馈调整)。
 
+## Unreleased
+
+### Fixed
+
+- **换发后继 sub 一致性复核**：`refresh` 在 `rotate` 返回后除复核后继非空外，
+  增验 `successor.sub` 与已验签 claims 的 `sub` 一致——存储违约/账面漂移返回
+  他主体 sub 时按 `RefreshErr::Issue(EmptySub)` 拒绝（fail-closed，旧票已消费），
+  不给主体 A 签主体 B 的票。`family_id` 不设与旧票 `sid` 的一致性门：低层
+  `issue()` 无 sid 票配带族账本是受支持路径，后继以记录族号为准（正控钉）。
+- **`RotateOutcome` 跨包 Eq/Debug 晋升**：`derive_extends` 补该型晋升——此前
+  `#derive(Eq, Debug)` 未晋升，消费方跨包 `==` 对拍与 `to_repr` 不可用
+  （第三方存储适配器的一致性测试受累）。API 纯增（`equal`/`not_equal`/
+  `to_repr` 三方法）。
+- README 测试数同步 125 → 128。
+
 ## 0.3.1（2026-12-31）
 
 ### Added

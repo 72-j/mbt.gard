@@ -357,7 +357,7 @@ plugin 可以自行放行，文档承诺限定为“协议不能跳过核心验�
 ## 测试与验证
 
 ```bash
-moon test --target native        # 125 项测试
+moon test --target native        # 128 项测试
 ```
 
 覆盖 token 核线形/转义/整数边界、签发入参校验、旋转与账本、重复 jti 冲突、

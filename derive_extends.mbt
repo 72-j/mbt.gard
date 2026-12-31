@@ -44,6 +44,12 @@ pub extend RefreshRecord with Eq::{not_equal, equal}
 pub extend RefreshRecord with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
+pub extend RotateOutcome with Eq::{not_equal, equal}
+
+///|
+pub extend RotateOutcome with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
 pub extend RefreshErr with Eq::{not_equal, equal}
 
 ///|

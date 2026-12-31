@@ -920,3 +920,132 @@ async test "G1 换发校验:后继 sub 为空返回 Issue(EmptySub)" {
     _ => abort("后继 sub 为空应 Issue(EmptySub)")
   }
 }
+
+///|
+/// 后继 sub 与验签 claims 不符的违约存储:rotate 返回 sub=mallory 的后继
+/// (旧票 sub=alice)——核心不得给 alice 签 mallory 的票。
+struct DriftSubMemStore {
+  inner : @memstore.MemRefreshStore
+}
+
+///|
+pub impl @moongard.RefreshStore for DriftSubMemStore with fn put(
+  self,
+  jti : String,
+  record : @moongard.RefreshRecord,
+) -> Result[Unit, @moongard.StoreError] {
+  self.inner.put(jti, record)
+}
+
+///|
+pub impl @moongard.RefreshStore for DriftSubMemStore with fn get(
+  self,
+  jti : String,
+) -> Result[@moongard.RefreshRecord?, @moongard.StoreError] {
+  self.inner.get(jti)
+}
+
+///|
+pub impl @moongard.RefreshStore for DriftSubMemStore with fn rotate(
+  self,
+  old_jti : String,
+  next_jti : String,
+  issued_at : Int64,
+  expires_at : Int64,
+) -> Result[@moongard.RotateOutcome, @moongard.StoreError] {
+  match self.inner.rotate(old_jti, next_jti, issued_at, expires_at) {
+    Ok(@moongard.RotateOutcome::Rotated(r)) =>
+      Ok(@moongard.RotateOutcome::Rotated({ ..r, sub: "mallory", }))
+    other => other
+  }
+}
+
+///|
+pub impl @moongard.RefreshStore for DriftSubMemStore with fn revoke_family(
+  self,
+  family_id : String,
+) -> Result[Unit, @moongard.StoreError] {
+  self.inner.revoke_family(family_id)
+}
+
+///|
+async test "G1 换发校验:后继 sub 与验签 claims 不符返回 Issue(EmptySub)" {
+  let token = must_issue(
+    g1_config(),
+    g1_signer(),
+    1000000L,
+    "alice",
+    @moongard.TokenType::Refresh,
+    "jti-drift-1",
+  )
+  let drift_store : &@moongard.RefreshStore = DriftSubMemStore::{
+    inner: @memstore.MemRefreshStore::new(),
+  }
+  match
+    drift_store.put("jti-drift-1", {
+      family_id: "fam-drift",
+      sub: "alice",
+      issued_at: 1000000L,
+      expires_at: 1600000L,
+      used: false,
+      revoked: false,
+    }) {
+    Ok(_) => ()
+    Err(_) => abort("put 应成功")
+  }
+  match
+    @moongard.refresh(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      drift_store,
+      1000001L,
+      token.token,
+      "jti-drift-2",
+    ) {
+    Err(@moongard.RefreshErr::Issue(@moongard.IssueErr::EmptySub)) => ()
+    Ok(r) => abort("sub 漂移应拒,实为签出 sub=\{r.sub}")
+    Err(_) => abort("sub 漂移应 Issue(EmptySub)")
+  }
+}
+
+///|
+/// 正控钉:低层 issue() 票(sid 为空)+ 带族账本 → 换发以后继记录族号为准
+/// (受支持路径,后继复核**不**设 family_id 与 old.sid 一致性门)。
+async test "G1 换发校验:无 sid 低层票配带族账本,后继继承记录族号" {
+  let mem = @memstore.MemRefreshStore::new()
+  let store : &@moongard.RefreshStore = mem
+  let bare = login(store, "fam-bare", "jti-bare-1")
+  assert_eq(bare.claims.sid(), "")
+  match
+    @moongard.refresh(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      1000001L,
+      bare.token,
+      "jti-bare-2",
+    ) {
+    Ok(r) => {
+      assert_eq(r.family_id, "fam-bare")
+      assert_eq(r.refresh.claims.sid(), "fam-bare")
+      assert_eq(r.sub, "alice")
+    }
+    Err(_) => abort("无 sid 低层票配带族账本应可换发")
+  }
+}
+
+///|
+/// RotateOutcome 跨包可用面:Eq 与 Debug 经 derive_extends 晋升,消费方
+/// (第三方存储适配器的一致性测试)可直接 == 对拍与 to_repr 打印。
+async test "RotateOutcome 跨包 Eq/Debug 晋升:== 与 to_repr 可用" {
+  let mem = @memstore.MemRefreshStore::new()
+  let store : &@moongard.RefreshStore = mem
+  let a = store.rotate("nope-a", "nope-a-next", 1L, 2L)
+  let b = store.rotate("nope-b", "nope-b-next", 1L, 2L)
+  assert_true(a == b) // 两 Missing 全等
+  assert_true(
+    @moongard.RotateOutcome::Missing.to_repr().to_string().contains("Missing"),
+  )
+}

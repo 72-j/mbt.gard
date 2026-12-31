@@ -120,8 +120,11 @@ adapter(D-G6 同构)——YAGNI,不预铺。
 运行 `check_refresh_store_v1` / `check_revocation_store_v1`（首错 abort），
 或 `refresh_store_v1_problems` / `revocation_store_v1_problems` 一次收集全部
 违约项；仓库测试对 `MemRefreshStore` / `MemRevocationStore` 执行同一套检查。`rotate` 返回的
-`Rotated` 后继必须继承旧 `family_id`/`sub`；核心会复核非空，若存储违约返回空值，
-按 `RefreshErr::Issue(EmptySid/EmptySub)` 拒绝（此时 `rotate` 已执行、旧票已消费）。
+`Rotated` 后继必须继承旧 `family_id`/`sub`；核心会复核非空，且 `sub` 须与已验签
+claims 的 `sub` 一致——存储违约返回空值或他主体 `sub`，按
+`RefreshErr::Issue(EmptySid/EmptySub)` 拒绝（此时 `rotate` 已执行、旧票已消费，
+fail-closed）。`family_id` 只复核非空、不与旧票 `sid` 比对：低层 `issue()` 票
+`sid` 为空配带族账本是受支持路径，后继以记录族号为准。
 
 ## 七、演进锚点总表
 
