@@ -37,6 +37,9 @@
   小数、指数与溢出，避免经 Double 转换丢失精度。
 - **claims 重复键与线形长度上限**：claims JSON 解析拒绝重复键；线形 token
   设 16KiB 上限，超长输入在 base64 解码与 JSON 解析前按 `Malformed` 拒。
+- **时间窗异常兜底**：`iat`/`exp` 严格解析覆盖 Int64 边界与溢出/下溢；
+  `exp <= iat` 的票一律按 `Expired` 拒；负 TTL 在 `issue`/`refresh` 处
+  归零；负 `allowed_drift_ms` 按 0 处理。
 
 ## 0.1.3（2026-12-29）
 

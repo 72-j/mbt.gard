@@ -42,6 +42,9 @@ let loose : @moongard.GuardConfig = {
 }
 ```
 
+异常兜底:负 TTL 在 `issue`/`refresh` 处按 0 处理;负 `allowed_drift_ms`
+按 0 处理;`exp <= iat` 的票一律按 `Expired` 拒绝。
+
 ## 换发与旋转(会话续命)
 
 access 短命、refresh 长命。access 过期后拿 refresh 换发,**旧 refresh
@@ -81,7 +84,7 @@ match @moongard.refresh(config, signer, store, now, old_token, "jti-new") {
 |---|---|---|
 | `Malformed(_)` | 线形/编码/定型败 | 不是本框架签的票,直接拒 |
 | `BadMac` | 签名不符(篡改/异钥) | 安全事件,记审计 |
-| `Expired(claims)` | 过期(带 claims 供审计) | access → 引导刷新;refresh → 回登录 |
+| `Expired(claims)` | 过期或 `exp <= iat` 畸形时间窗(带 claims 供审计) | access → 引导刷新;refresh → 回登录 |
 | `NotYetValid(claims)` | 生效未到(未来票) | 查两端时钟 |
 | `WrongIssuer / WrongAudience` | iss/aud 不配 | 多系统混用票,配置错了 |
 | `WrongType(claims)` | access/refresh 走错门 | 用 `verify_for` 钉死每扇门的 typ |
