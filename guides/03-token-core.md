@@ -115,6 +115,18 @@ match @moongard.refresh_session(
 }
 ```
 
+登出/吊销用 `revoke_session`:三项吊销 best-effort 全部尝试后聚合错误,
+已成功部分保持生效,可用同一参数幂等重试(`access_jti` 传空串只按族吊销):
+
+```moonbit
+match @moongard.revoke_session(
+  store, revocations, family_id, access_jti, expires_at,
+) {
+  Ok(_) => ()
+  Err(errors) => // Array[StoreError]:各项失败聚合;按失败项重试即可
+}
+```
+
 > 账本清扫注意:memstore 应优先用
 > `sweep_after(now, config.allowed_drift_ms)`，让记录活过 verify 的 drift
 > 窗。只用 `sweep(now)` 会在漂移窗内把已用票清掉，使重放降级为
