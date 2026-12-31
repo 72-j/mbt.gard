@@ -270,3 +270,66 @@ test "G0 TokenType 线形反解:未知值 None" {
   assert_true(TokenType::of_wire("refresh") is Some(_))
   assert_true(TokenType::of_wire("sha3") is None)
 }
+
+///|
+test "G0 claims 转义:引号/反斜杠/控制字符往返" {
+  let config = g0_config()
+  let signer = g0_signer()
+  let sub = "a\"b\\c\nd\te\u{0001}f"
+  let jti = "jti-\"\\\u{001F}"
+  let issued = issue(config, signer, 1000000L, sub, TokenType::Access, jti)
+  match verify(config, signer, 1000000L, issued.token) {
+    Ok(c) => {
+      assert_eq(c.sub, sub)
+      assert_eq(c.jti, jti)
+    }
+    Err(_) => abort("转义往返应成功")
+  }
+}
+
+///|
+test "G0 claims 转义:非 BMP 成对码元往返" {
+  let config = g0_config()
+  let signer = g0_signer()
+  let sub = "alice😀bob"
+  let issued = issue(
+    config,
+    signer,
+    1000000L,
+    sub,
+    TokenType::Access,
+    "jti-emoji",
+  )
+  match verify(config, signer, 1000000L, issued.token) {
+    Ok(c) => assert_eq(c.sub, sub)
+    Err(_) => abort("非 BMP 往返应成功")
+  }
+}
+
+///|
+test "G0 claims 转义:孤立代理项替损为 U+FFFD" {
+  let config = g0_config()
+  let signer = g0_signer()
+  let sub = String::from_array([
+    Int32::unsafe_to_char(0xD800),
+    Int32::unsafe_to_char(0xE000),
+    Int32::unsafe_to_char(0xDC00),
+  ])
+  let expected = String::from_array([
+    Int32::unsafe_to_char(0xFFFD),
+    Int32::unsafe_to_char(0xE000),
+    Int32::unsafe_to_char(0xFFFD),
+  ])
+  let issued = issue(
+    config,
+    signer,
+    1000000L,
+    sub,
+    TokenType::Access,
+    "jti-lone",
+  )
+  match verify(config, signer, 1000000L, issued.token) {
+    Ok(c) => assert_eq(c.sub, expected)
+    Err(_) => abort("孤立代理项应替损而非崩")
+  }
+}

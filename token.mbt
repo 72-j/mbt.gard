@@ -202,7 +202,8 @@ fn claims_wire(c : Claims) -> Bytes {
 
 ///|
 /// JSON 字符串值转义:引号/反斜杠/控制字符(\uXXXX);非 BMP 成对码元
-/// 直通,孤立码元替损不致崩。
+/// (高代理 0xD800–0xDBFF + 低代理 0xDC00–0xDFFF)直通,孤立代理项
+/// 替损为 U+FFFD,不生成非法配对也不致崩。
 fn jstr(s : String) -> String {
   let sb = StringBuilder()
   sb.write("\"")
@@ -223,9 +224,14 @@ fn jstr(s : String) -> String {
     } else if code >= 0xD800 &&
       code < 0xDC00 &&
       i + 1 < n &&
-      s[i + 1].to_int() >= 0xDC00 {
+      s[i + 1].to_int() >= 0xDC00 &&
+      s[i + 1].to_int() < 0xE000 {
       sb.write(s[i:i + 2].to_owned())
       i += 2
+    } else if code >= 0xD800 && code < 0xE000 {
+      // 孤立代理项替损为 U+FFFD,不把非法码元写进 JSON
+      sb.write("\u{FFFD}")
+      i += 1
     } else {
       sb.write(s[i:i + 1].to_owned())
       i += 1
