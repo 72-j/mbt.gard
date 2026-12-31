@@ -83,7 +83,7 @@ pub impl @moongard.RefreshStore for CouchStore with rotate(
 ) -> @moongard.RotateOutcome {
   // 必须在一个事务/Lua/CAS 中完成:
   // Missing / Revoked / Replayed+revoke_family / NextCollision /
-  // Rotated(旧票 used=true + 新票入同族)
+  // Rotated(后继新记录,与 store.get(next_jti) 逐字段一致;旧票 used=true)
   ...
 }
 ```

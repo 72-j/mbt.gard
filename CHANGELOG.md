@@ -21,6 +21,21 @@
   独立吊销表；`Cipher`/AES-GCM 尚未接入认证与 refresh 主链；CMAC/Ed25519
   示例只自建 Signer 封装，密码学原语来自 mooncry。
 
+### Fixed
+
+- **rotate 返回载荷钉死**：`RotateOutcome::Rotated(record)` 明确为实际写入
+  `next_jti` 的后继新记录（与操作结束后 `store.get(next_jti)` 逐字段相同），
+  memstore 修正误返旧记录的问题，`refresh()` 直接消费后继记录，测试补逐字段
+  断言与旧票 `used=true` 对照。
+- **Guard 审计回填 claims**：verify 在 mac 校验通过后拒绝时（Expired /
+  NotYetValid / WrongIssuer / WrongAudience / WrongType），审计事件回填
+  错误携带的 `sub`/`jti`；mac 前错误仍保持空串。
+- **JSON 字符串转义边界**：`jstr` 收窄代理对判定（低代理须在
+  0xDC00–0xDFFF），孤立代理项替损为 U+FFFD；补引号/反斜杠/控制字符/
+  非 BMP/孤立代理往返测试。
+- **claims 整数严格解析**：`iat`/`exp` 按 JSON 数字字面量解析 Int64，拒绝
+  小数、指数与溢出，避免经 Double 转换丢失精度。
+
 ## 0.1.3（2026-12-29）
 
 ### Added
