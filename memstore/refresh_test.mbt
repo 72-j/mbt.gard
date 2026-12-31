@@ -683,3 +683,40 @@ async test "G1 sweep_after 负宽限按 0 处理,sweep 为 0 宽限别名" {
   assert_eq(mem.sweep(1600000L), 0)
   assert_eq(mem.sweep(1600001L), 1)
 }
+
+///|
+/// 自定义协议:交出 mac 合法但 claims.sub 为空的 refresh 载荷。
+struct EmptySubRefreshProtocol {}
+
+///|
+pub impl @moongard.AuthProtocol for EmptySubRefreshProtocol with fn extract(
+  _self : EmptySubRefreshProtocol,
+  _raw : String,
+  _typ : @moongard.TokenType,
+) -> Result[@moongard.SignedPayload, @moongard.VerifyErr] {
+  let signer = g1_signer()
+  let payload = @utf8.encode(
+    "{\"sub\":\"\",\"sid\":\"\",\"iss\":\"iss1\",\"aud\":\"aud1\",\"iat\":1000000,\"exp\":1600000,\"typ\":\"refresh\",\"jti\":\"jti-empty-sub\"}",
+  )
+  let mac = signer.sign(payload)
+  Ok({ kid: signer.key_id(), payload, mac, })
+}
+
+///|
+async test "G1 换发校验:旧票 sub 为空返回 Issue(EmptySub)" {
+  let store : &@moongard.RefreshStore = @memstore.MemRefreshStore::new()
+  match
+    @moongard.refresh(
+      g1_config(),
+      g1_signer(),
+      g1_signer(),
+      store,
+      1000000L,
+      "any-token",
+      "jti-next",
+      protocol=EmptySubRefreshProtocol::{ },
+    ) {
+    Err(@moongard.RefreshErr::Issue(@moongard.IssueErr::EmptySub)) => ()
+    _ => abort("旧票 sub 为空应 Issue(EmptySub)")
+  }
+}
