@@ -259,7 +259,10 @@ fn hex4(v : Int32) -> String {
 ///|
 /// 定型反解:七字段全齐才认;多余字段无视(前向兼容)。
 fn claims_of_wire(payload : Bytes) -> Claims? {
-  let parsed = @json.parse(@utf8.decode_lossy(payload)) catch {
+  let parsed = @json.parse(
+    @utf8.decode_lossy(payload),
+    preserve_number_repr=true,
+  ) catch {
     _ => return None
   }
   let map = match parsed {
@@ -312,9 +315,36 @@ fn jstr_field(map : Map[String, Json], key : String) -> String? {
 ///|
 fn ji64_field(map : Map[String, Json], key : String) -> Int64? {
   match map.get(key) {
-    Some(Json::Number(d, ..)) => Some(d.to_int64())
+    Some(Json::Number(_, repr~)) =>
+      match repr {
+        Some(text) => parse_json_i64(text)
+        None => None
+      }
     _ => None
   }
+}
+
+///|
+/// JSON 数字字面量的严格 Int64 解析:只收可选负号 + 十进制数字串;
+/// 小数、指数、溢出与非数字一律 None(避免 Double 转 Int64 丢精度/误收)。
+fn parse_json_i64(text : String) -> Int64? {
+  let n = text.length()
+  if n == 0 {
+    return None
+  }
+  let mut i = if text[0].to_int() == 45 { 1 } else { 0 }
+  if i >= n {
+    return None
+  }
+  while i < n {
+    let code = text[i].to_int()
+    if code < 48 || code > 57 {
+      return None
+    }
+    i += 1
+  }
+  let value : Int64 = @string.from_str(text) catch { _ => return None }
+  Some(value)
 }
 
 ///|

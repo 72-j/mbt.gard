@@ -333,3 +333,26 @@ test "G0 claims 转义:孤立代理项替损为 U+FFFD" {
     Err(_) => abort("孤立代理项应替损而非崩")
   }
 }
+
+///|
+test "G0 claims 整数解析:严格整数/精度保持/小数与溢出拒" {
+  let prefix = "{\"sub\":\"a\",\"iss\":\"i\",\"aud\":\"u\",\"iat\":1000000,\"exp\":"
+  let suffix = ",\"typ\":\"access\",\"jti\":\"j\"}"
+  // 超过 2^53 的整数须按字面精确解析,不得经 Double 丢精度
+  match claims_of_wire(@utf8.encode("\{prefix}9007199254740993\{suffix}")) {
+    Some(c) => assert_eq(c.exp, 9007199254740993L)
+    None => abort("大整数应精确解析")
+  }
+  // 小数/指数/溢出/非数字一律拒
+  assert_true(
+    claims_of_wire(@utf8.encode("\{prefix}1060000.5\{suffix}")) is None,
+  )
+  assert_true(claims_of_wire(@utf8.encode("\{prefix}1e6\{suffix}")) is None)
+  assert_true(
+    claims_of_wire(@utf8.encode("\{prefix}99999999999999999999\{suffix}"))
+    is None,
+  )
+  assert_true(parse_json_i64("-") is None)
+  assert_true(parse_json_i64("+1") is None)
+  assert_true(parse_json_i64("") is None)
+}
