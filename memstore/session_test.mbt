@@ -153,7 +153,9 @@ async test "memstore 吊销表:TTL 过期与 sweep" {
     Ok(b) => assert_false(b)
     Err(_) => abort("family_revoked 应成功")
   }
+  assert_eq(mem.sweep(2000L), 0)
   assert_eq(mem.sweep(2001L), 1)
+  assert_eq(mem.sweep(3000L), 0)
   assert_eq(mem.sweep(3001L), 1)
 }
 
