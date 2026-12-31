@@ -3,6 +3,30 @@
 本文件记录 MoonGard 的显著变更。格式参照 Keep a Changelog;
 版本遵循语义化版本(0.x 为实验期,API 仍可能随反馈调整)。
 
+## 0.3.1（2026-12-31）
+
+### Added
+
+- **conformance 问题列表 API**：新增 `refresh_store_v1_problems` /
+  `revocation_store_v1_problems`，一次收集全部违约项（`Array[String]`）而不
+  abort；`check_refresh_store_v1` / `check_revocation_store_v1` 复用同一检查
+  并输出全部问题。
+- **0.2 → 0.3 升级清单**：`guides/README.md` 汇总存储 trait、签名面、协议位、
+  错误面、会话/线形与配置迁移要点，并链至 `CHANGELOG`。
+- **幂等刷新示例**：`snippets` 新增 `snippet_idempotent_refresh`（按
+  `(old_jti, next_jti)` 缓存成功结果）；`guides/03` 补充业务层回放说明。
+
+### Fixed
+
+- **换发后 access 族号绑定文档**：`guides/03` 与 README 明确新 access 必须用
+  `issue_with_sid(..., r.family_id)` 重绑；补充低层 `refresh` 票不入账说明与
+  `RotateOutcome::Rotated` 后继非空契约，避免按族吊销漏网。
+- **存储协议 v1 一致性检查补强**：补充未知键 `get`、`Missing`/`Replayed` 不写
+  后继、`revoke_family` 幂等与不波及其他族、吊销表 jti/族键空间隔离断言。
+- **文档/CI 收口**：README 测试数与实际对齐（125 项）；文档门相对链接扫描纳入
+  `CHANGELOG.md`；新增 `ci/test-count-check.sh` 对账 README 测试数与
+  `moon test` 实际总数，并挂入既有文档门步骤。
+
 ## 0.3.0（2026-12-31）
 
 ### Added

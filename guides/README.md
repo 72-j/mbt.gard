@@ -4,12 +4,12 @@
 五换挡位。命令均可复制执行;代码块中带 `...` 的是接口轮廓,完整可编译
 实况见 `snippets/`、测试与 `examples/`。
 
-> 当前指南对应 0.3.0 API。
+> 当前指南对应 0.3.1 API。
 
 ## 0.2 → 0.3 升级清单
 
-0.3.0 是破坏性版本；从 0.2.x 升级按项核对（完整变更见
-[CHANGELOG 0.3.0](../CHANGELOG.md)）：
+0.3 系列（自 0.3.0 起）包含破坏性变更；从 0.2.x 升级按项核对（完整变更见
+[CHANGELOG](../CHANGELOG.md)）：
 
 - **存储 trait**：`RefreshStore` / `RevocationStore` 全部改为 `async + noraise`，
   返回 `Result[_, StoreError]`；故障须显式上抛，核心 fail-closed；

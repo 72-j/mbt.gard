@@ -5,7 +5,7 @@
 ## 1. 安装
 
 ```bash
-moon add thy1016/moongard@0.3.0
+moon add thy1016/moongard@0.3.1
 ```
 
 子包属于同一模块，不再逐个 `moon add`。消费包 `moon.pkg` 按需声明 import:

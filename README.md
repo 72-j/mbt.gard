@@ -17,13 +17,14 @@ refresh token rotation(原子一次性换发 + 重用检测 + 令牌族撤销)�
 | `thy1016/moongard/memstore` | 内存账本(测试与单机用) |
 | `thy1016/moongard/style/handler` | 回调方言(具名回调,免写 async) |
 | `thy1016/moongard/adapter/mooncry` | 真加密面(HMAC-SHA256 / Ed25519) |
-| `thy1016/moongard/conformance` | 存储协议 v1 跨实现一致性检查 `check_refresh_store_v1` / `check_revocation_store_v1` |
+| `thy1016/moongard/conformance` | 存储协议 v1 跨实现一致性检查 `check_*` / `*_problems` |
 
-**状态**:0.3.0。本版包含存储 trait async+Result、Signer/Verifier 拆分、
-线形 v1/kid 信封、会话 sid 绑定、AuthProtocol 覆盖 refresh、Guard 不透明化
-与 hooks fail-closed、时间算术溢出收口、会话输入错误与公开面收敛等
-破坏性重构；0.x 实验期,API 仍可能随反馈调整;未经
-独立安全审计。v0.3.0 是 0.3 系列首次发布。安全报告与威胁模型见
+**状态**:0.3.1。0.3.0 为 0.3 系列首次发布（存储 trait async+Result、
+Signer/Verifier 拆分与线形 v1/kid、会话 sid 绑定、AuthProtocol 覆盖
+refresh、Guard 不透明化与 hooks fail-closed、时间算术溢出收口、会话输入
+错误与公开面收敛等破坏性重构）；0.3.1 补丁收口 conformance 问题列表 API、
+0.2→0.3 升级清单、幂等刷新示例、文档族号绑定修正与测试数对账门。
+0.x 实验期,API 仍可能随反馈调整;未经独立安全审计。安全报告与威胁模型见
 [SECURITY.md](SECURITY.md)。设计决策表
 (D-G1~D-G24)见 [spec.md](spec.md);注册表页:
 [thy1016/moongard on mooncakes.io](https://mooncakes.io/docs/thy1016/moongard)。
@@ -72,7 +73,7 @@ refresh token rotation(原子一次性换发 + 重用检测 + 令牌族撤销)�
 ## 安装
 
 ```bash
-moon add thy1016/moongard@0.3.0
+moon add thy1016/moongard@0.3.1
 ```
 
 消费包 `moon.pkg` 按需添加 import:`thy1016/moongard`(`@moongard`),
