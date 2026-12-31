@@ -10,7 +10,9 @@ Guardian 式认证管道框架。本卷 = 协议形态定谳 + 升级演进锚:�
 | token 面 | 谁能干什么到什么时候:签发/校验/刷新/旋转 | **本仓** |
 | 信道面 | 字节怎么保密过网:PSK-CR 握手 + HKDF + AEAD seq-IV + 滑窗 | moonkcp secchan,**永不进本仓** |
 
-不变式:token 走信道传,信道不知道 token 里是什么;两层各自独立可换。
+不变式:token 走信道传,信道无需解析 token 内容;两层各自独立可换。
+注意 token 载荷只是 base64url 明文编码(框架只保完整性、不保机密性),
+不要把敏感数据放进 claims。
 
 ## 二、token 面协议形态(G0 已落)
 
@@ -30,6 +32,9 @@ Guardian 式认证管道框架。本卷 = 协议形态定谳 + 升级演进锚:�
 
 `Signer` trait 后面落 **HMAC-SHA256**(对称,共享密钥)或 **Ed25519**
 (非对称,可分发验签),实现住 adapter/mooncry(D-G6)。
+现阶段出厂实现为 HMAC-SHA256(Adapter 另含 AES-GCM Cipher);Ed25519 尚未
+出厂,`signer_swap` 只用 mooncry 原语在示例内封装 Signer,且当前 `Signer`
+为自签自验形,纯验签方需直接调公钥验签原语。
 
 不变式:换算法 = 换 adapter 包,核心与消费方零改;换算法 ≠ 关校验。
 
