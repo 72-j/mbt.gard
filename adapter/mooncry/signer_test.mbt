@@ -310,3 +310,53 @@ fn must_issue(
     Err(e) => abort("must_issue 失败: \{e.to_repr()}")
   }
 }
+
+///|
+test "G3 KeyRingVerifier:同 kid 重复时先匹配者生效(不回退后项)" {
+  let config = g3_config()
+  let key_old = Bytes::make(32, b'\x61')
+  let key_new = Bytes::make(32, b'\x62')
+  let signer_old = @mooncry.HmacSha256Signer::with_kid(key_old, "k-dup")
+  let signer_new = @mooncry.HmacSha256Signer::with_kid(key_new, "k-dup")
+  let keys : Array[(String, &@moongard.Verifier)] = [
+    ("k-dup", @mooncry.HmacSha256Signer::with_kid(key_old, "k-dup")),
+    ("k-dup", @mooncry.HmacSha256Signer::with_kid(key_new, "k-dup")),
+  ]
+  let ring = @moongard.KeyRingVerifier::new(keys)
+  let new_token = must_issue(
+    config,
+    signer_new,
+    1000L,
+    "alice",
+    @moongard.TokenType::Access,
+    "jti-dup-new",
+  )
+  assert_true(
+    @moongard.verify_for(
+      config,
+      ring,
+      1000L,
+      new_token.token,
+      @moongard.TokenType::Access,
+    )
+    is Err(@moongard.VerifyErr::BadMac),
+  )
+  let old_token = must_issue(
+    config,
+    signer_old,
+    1000L,
+    "alice",
+    @moongard.TokenType::Access,
+    "jti-dup-old",
+  )
+  assert_true(
+    @moongard.verify_for(
+      config,
+      ring,
+      1000L,
+      old_token.token,
+      @moongard.TokenType::Access,
+    )
+    is Ok(_),
+  )
+}

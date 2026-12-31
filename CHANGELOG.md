@@ -56,6 +56,8 @@
 
 ### Fixed
 
+- **KeyRingVerifier 同 kid 重复语义**：同 kid 重复项按构造文档先匹配者
+  生效，第一项验签失败即拒，不再回退尝试后续重复项；补回归测试。
 - **rotate 返回载荷钉死**：`RotateOutcome::Rotated(record)` 明确为实际写入
   `next_jti` 的后继新记录（与操作结束后 `store.get(next_jti)` 逐字段相同），
   memstore 修正误返旧记录的问题，`refresh()` 直接消费后继记录，测试补逐字段

@@ -39,8 +39,8 @@ pub impl Verifier for KeyRingVerifier with fn verify(
 ) -> Bool {
   for pair in self.keys {
     let (k, verifier) = pair
-    if k == kid && verifier.verify(kid, payload, mac) {
-      return true
+    if k == kid {
+      return verifier.verify(kid, payload, mac)
     }
   }
   false
