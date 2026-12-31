@@ -13,20 +13,25 @@ import {
 pub(all) struct MemRefreshStore {
   mut table : Map[String, @moongard.RefreshRecord]
 }
-pub fn MemRefreshStore::get(Self, String) -> @moongard.RefreshRecord?
+pub async fn MemRefreshStore::get(Self, String) -> Result[@moongard.RefreshRecord?, @moongard.StoreError]
 pub fn MemRefreshStore::new() -> Self
-pub fn MemRefreshStore::put(Self, String, @moongard.RefreshRecord) -> Unit
-pub fn MemRefreshStore::revoke_family(Self, String) -> Unit
-pub fn MemRefreshStore::rotate(Self, String, String, Int64, Int64) -> @moongard.RotateOutcome
+pub async fn MemRefreshStore::put(Self, String, @moongard.RefreshRecord) -> Result[Unit, @moongard.StoreError]
+pub async fn MemRefreshStore::revoke_family(Self, String) -> Result[Unit, @moongard.StoreError]
+pub async fn MemRefreshStore::rotate(Self, String, String, Int64, Int64) -> Result[@moongard.RotateOutcome, @moongard.StoreError]
 pub fn MemRefreshStore::sweep(Self, Int64) -> Int32
+pub fn MemRefreshStore::sweep_after(Self, Int64, Int64) -> Int32
 pub impl @moongard.RefreshStore for MemRefreshStore
 
 pub(all) struct MemRevocationStore {
-  mut tomb : Map[String, Bool]
+  mut tomb : Map[String, Int64]
+  mut families : Map[String, Int64]
 }
+pub async fn MemRevocationStore::family_revoked(Self, String, Int64) -> Result[Bool, @moongard.StoreError]
 pub fn MemRevocationStore::new() -> Self
-pub fn MemRevocationStore::revoke(Self, String) -> Unit
-pub fn MemRevocationStore::revoked(Self, String) -> Bool
+pub async fn MemRevocationStore::revoke(Self, String, Int64) -> Result[Unit, @moongard.StoreError]
+pub async fn MemRevocationStore::revoke_family(Self, String, Int64) -> Result[Unit, @moongard.StoreError]
+pub async fn MemRevocationStore::revoked(Self, String, Int64) -> Result[Bool, @moongard.StoreError]
+pub fn MemRevocationStore::sweep(Self, Int64) -> Int32
 pub impl @moongard.RevocationStore for MemRevocationStore
 
 // Type aliases

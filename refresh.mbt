@@ -13,6 +13,7 @@ pub(all) enum RefreshErr {
   Replayed(String)
   Revoked(Claims)
   NextCollision
+  Store(StoreError)
 }
 
 ///|
@@ -28,7 +29,7 @@ pub(all) struct Refreshed {
 /// 换发:verify_for(refresh) → 存储层单次原子 rotate → 签发后继。
 /// 时间与熵(next_jti)全由消费方注入(D-G2);并发正确性由 rotate 契约承载。
 /// 核心零时钟零随机。
-pub fn refresh(
+pub async fn refresh(
   config : GuardConfig,
   signer : &Signer,
   store : &RefreshStore,
@@ -40,13 +41,17 @@ pub fn refresh(
     Ok(c) => c
     Err(e) => return Err(RefreshErr::Verify(e))
   }
-  let successor = match
+  let outcome = match
     store.rotate(
       old.jti,
       next_jti,
       now,
       now + normalize_ttl(config.refresh_ttl_ms),
     ) {
+    Ok(outcome) => outcome
+    Err(e) => return Err(RefreshErr::Store(e))
+  }
+  let successor = match outcome {
     Rotated(successor) => successor
     Replayed(family) => return Err(RefreshErr::Replayed(family))
     Revoked(_) => return Err(RefreshErr::Revoked(old))

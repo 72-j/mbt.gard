@@ -18,7 +18,7 @@ fn reason(e : @moongard.VerifyErr) -> String {
 }
 
 ///|
-fn main {
+async fn main {
   let config = @moongard.GuardConfig::make(
     issuer="demo-iss",
     audience="demo-app",
@@ -33,8 +33,16 @@ fn main {
   let revocations = @memstore.MemRevocationStore::new()
   let rev : &@moongard.RevocationStore = revocations
   // 真实门禁两查:先吊销表,后令牌校验。
-  let door_check = fn(now : Int64, jti : String, token : String) -> String {
-    if rev.revoked(jti) {
+  let door_check = async fn(
+    now : Int64,
+    jti : String,
+    token : String,
+  ) -> String {
+    let revoked = match rev.revoked(jti, now) {
+      Ok(b) => b
+      Err(_) => return "拒(吊销表错误)"
+    }
+    if revoked {
       return "拒(已吊销——登出生效)"
     }
     match
@@ -75,7 +83,7 @@ fn main {
     used: false,
     revoked: false,
   }
-  store.put("jti-r1", record)
+  let _ = store.put("jti-r1", record)
   println(
     "access 有效至 \{access.claims.exp};refresh 有效至 \{refresh.claims.exp}",
   )
@@ -118,9 +126,10 @@ fn main {
   println("  now=\{now} → \{verdict}")
   println("")
   println("== 幕 5 登出:吊销 access + 撤 refresh 全族 ==")
-  rev.revoke(live_jti)
-  store.revoke_family("fam-1")
-  println("  now=\{now} → 门禁:\{door_check(now, live_jti, live_access)}")
+  let _ = rev.revoke(live_jti, 1075000L)
+  let _ = store.revoke_family("fam-1")
+  let gate = door_check(now, live_jti, live_access)
+  println("  now=\{now} → 门禁:\{gate}")
   match @moongard.refresh(config, signer, store, now, live_refresh, "jti-r3") {
     Err(@moongard.RefreshErr::Revoked(_)) =>
       println("  refresh 也回不去 → 全族已撤,回握手重登录")

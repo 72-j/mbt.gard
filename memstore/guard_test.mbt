@@ -102,7 +102,7 @@ async test "G2 吊销票:revocation 段拒,拒因落审计" {
   let revocations = @memstore.MemRevocationStore::new()
   let door = g2_guard(revocations)
   let token = g2_login("jti-a3")
-  revocations.revoke("jti-a3")
+  let _ = revocations.revoke("jti-a3", 2000000L)
   let out = door.run(1000000L, token.token, "hi")
   assert_true(out is Err(@moongard.GuardErr::Revoked))
   // 两行:verify ok + revocation fail

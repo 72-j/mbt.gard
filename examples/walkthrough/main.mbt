@@ -42,7 +42,7 @@ async fn main {
     used: false,
     revoked: false,
   }
-  store.put("jti-r1", record)
+  let _ = store.put("jti-r1", record)
   println("access  = \{access.token}")
   println("refresh = \{refresh.token}")
   println("")

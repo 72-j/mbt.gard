@@ -9,6 +9,7 @@ pub(all) enum GuardErr {
   Verify(VerifyErr)
   Revoked
   Unresolved(String)
+  Store(StoreError)
 }
 
 ///|
@@ -172,7 +173,20 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
     ok: true,
     detail: "",
   })
-  if self.revocations.revoked(claims.jti) {
+  let revoked = match self.revocations.revoked(claims.jti, now) {
+    Ok(b) => b
+    Err(e) => {
+      self.audit_emit({
+        stage: "revocation",
+        sub: claims.sub,
+        jti: claims.jti,
+        ok: false,
+        detail: "store_error",
+      })
+      return Err(GuardErr::Store(e))
+    }
+  }
+  if revoked {
     self.audit_emit({
       stage: "revocation",
       sub: claims.sub,

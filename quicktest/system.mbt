@@ -127,6 +127,74 @@ fn conserve_verify(system : System) -> Response {
 }
 
 ///|
+/// 同步测试视图:按 RefreshStore::rotate 契约原地操作 MemRefreshStore 账本
+/// (qcs 状态机回调为同步,不能 await 异步存储 trait;账本同构由 refresh_test 覆盖)。
+fn rotate_local(
+  store : @memstore.MemRefreshStore,
+  old_jti : String,
+  next_jti : String,
+  issued_at : Int64,
+  expires_at : Int64,
+) -> @moongard.RotateOutcome {
+  let old = match store.table.get(old_jti) {
+    Some(r) => r
+    None => return @moongard.RotateOutcome::Missing
+  }
+  if old.revoked {
+    return @moongard.RotateOutcome::Revoked(old)
+  }
+  if old.used {
+    revoke_family_local(store, old.family_id)
+    return @moongard.RotateOutcome::Replayed(old.family_id)
+  }
+  if store.table.get(next_jti) is Some(_) {
+    return @moongard.RotateOutcome::NextCollision
+  }
+  store.table[old_jti] = {
+    family_id: old.family_id,
+    sub: old.sub,
+    issued_at: old.issued_at,
+    expires_at: old.expires_at,
+    used: true,
+    revoked: false,
+  }
+  let successor : @moongard.RefreshRecord = {
+    family_id: old.family_id,
+    sub: old.sub,
+    issued_at,
+    expires_at,
+    used: false,
+    revoked: false,
+  }
+  store.table[next_jti] = successor
+  @moongard.RotateOutcome::Rotated(successor)
+}
+
+///|
+fn revoke_family_local(
+  store : @memstore.MemRefreshStore,
+  family_id : String,
+) -> Unit {
+  let hits : Array[(String, @moongard.RefreshRecord)] = []
+  for jti, r in store.table {
+    if r.family_id == family_id {
+      hits.push((jti, r))
+    }
+  }
+  for pair in hits {
+    let (jti, r) = pair
+    store.table[jti] = {
+      family_id: r.family_id,
+      sub: r.sub,
+      issued_at: r.issued_at,
+      expires_at: r.expires_at,
+      used: r.used,
+      revoked: true,
+    }
+  }
+}
+
+///|
 /// 真实执行: Command → 旋转核过账 → 扫账四验 → Response（守恒律即后置条件）
 /// 核返回与语义预期不符 → Error(2)（语义漂移）;守恒破 → Error(1)
 fn run_command(command : Command, system : System) -> Response {
@@ -140,14 +208,14 @@ fn run_command(command : Command, system : System) -> Response {
         @moongard.TokenType::Refresh,
         "g0",
       )
-      system.store.put("g0", {
+      system.store.table["g0"] = {
         family_id: "fam0",
         sub: "alice",
         issued_at: MACHINE_NOW,
         expires_at: issued.claims.exp,
         used: false,
         revoked: false,
-      })
+      }
       system.family = "fam0"
       system.current_token = issued.token
       system.current_jti = "g0"
@@ -158,40 +226,68 @@ fn run_command(command : Command, system : System) -> Response {
     }
     Rotate =>
       match
-        @moongard.refresh(
+        @moongard.verify_for(
           machine_config(),
           stub_signer(),
-          system.store,
           MACHINE_NOW,
           system.current_token,
-          "g\{system.generation + 1}",
+          @moongard.TokenType::Refresh,
         ) {
-        Ok(refreshed) => {
-          system.prev_token = Some(system.current_token)
-          system.current_token = refreshed.refresh.token
-          system.current_jti = refreshed.refresh.claims.jti
-          system.generation = system.generation + 1
-          conserve_verify(system)
-        }
+        Ok(old) =>
+          match
+            rotate_local(
+              system.store,
+              old.jti,
+              "g\{system.generation + 1}",
+              MACHINE_NOW,
+              MACHINE_NOW + 600000L,
+            ) {
+            Rotated(_) => {
+              let issued = @moongard.issue(
+                machine_config(),
+                stub_signer(),
+                MACHINE_NOW,
+                old.sub,
+                @moongard.TokenType::Refresh,
+                "g\{system.generation + 1}",
+              )
+              system.prev_token = Some(system.current_token)
+              system.current_token = issued.token
+              system.current_jti = issued.claims.jti
+              system.generation = system.generation + 1
+              conserve_verify(system)
+            }
+            _ => Error(2)
+          }
         Err(_) => Error(2)
       }
     ReplayOld =>
       match system.prev_token {
         Some(old_token) =>
           match
-            @moongard.refresh(
+            @moongard.verify_for(
               machine_config(),
               stub_signer(),
-              system.store,
               MACHINE_NOW,
               old_token,
-              "g-ghost",
+              @moongard.TokenType::Refresh,
             ) {
-            Err(Replayed(_family)) => {
-              system.dead = true
-              conserve_verify(system)
-            }
-            _ => Error(2) // 重放必 Replayed——其余返回皆语义漂移
+            Ok(old) =>
+              match
+                rotate_local(
+                  system.store,
+                  old.jti,
+                  "g-ghost",
+                  MACHINE_NOW,
+                  MACHINE_NOW + 600000L,
+                ) {
+                Replayed(_family) => {
+                  system.dead = true
+                  conserve_verify(system)
+                }
+                _ => Error(2) // 重放必 Replayed——其余返回皆语义漂移
+              }
+            Err(_) => Error(2)
           }
         None => Error(0) // 无上代票（valid 已挡,防御性归一）
       }
@@ -205,23 +301,34 @@ fn run_command(command : Command, system : System) -> Response {
         "g-ghost",
       )
       let before = family_records(system).length()
-      let verdict = @moongard.refresh(
-        machine_config(),
-        stub_signer(),
-        system.store,
-        MACHINE_NOW,
-        ghost.token,
-        "g-ghost-child",
-      )
-      let after = family_records(system).length()
-      match verdict {
-        Err(UnknownToken) =>
-          if before == after && system.store.get("g-ghost") is None {
-            conserve_verify(system) // 律④:伪造不动账,账面零增删
-          } else {
-            Error(1)
+      match
+        @moongard.verify_for(
+          machine_config(),
+          stub_signer(),
+          MACHINE_NOW,
+          ghost.token,
+          @moongard.TokenType::Refresh,
+        ) {
+        Ok(old) => {
+          let verdict = rotate_local(
+            system.store,
+            old.jti,
+            "g-ghost-child",
+            MACHINE_NOW,
+            MACHINE_NOW + 600000L,
+          )
+          let after = family_records(system).length()
+          match verdict {
+            Missing =>
+              if before == after && system.store.table.get("g-ghost") is None {
+                conserve_verify(system) // 律④:伪造不动账,账面零增删
+              } else {
+                Error(1)
+              }
+            _ => Error(2) // 伪造必 Missing——其余返回皆语义漂移
           }
-        _ => Error(2) // 伪造必 UnknownToken——其余返回皆语义漂移
+        }
+        Err(_) => Error(2)
       }
     }
   }
@@ -267,17 +374,27 @@ test "moongard 守恒律: ReplayOld 撤全族——族内 revoked 遍历真, 死
   for _jti, record in system.store.table {
     assert_true(record.revoked)
   }
-  // 律③直探:死族后当前票(代际最新)再换发必 Err(Revoked)
-  let verdict = @moongard.refresh(
-    machine_config(),
-    stub_signer(),
+  // 律③直探:死族后当前票(代际最新)再换发必 Revoked
+  let old = match
+    @moongard.verify_for(
+      machine_config(),
+      stub_signer(),
+      MACHINE_NOW,
+      system.current_token,
+      @moongard.TokenType::Refresh,
+    ) {
+    Ok(c) => c
+    Err(_) => abort("当前票应可验")
+  }
+  let verdict = rotate_local(
     system.store,
-    MACHINE_NOW,
-    system.current_token,
+    old.jti,
     "g-after-death",
+    MACHINE_NOW,
+    MACHINE_NOW + 600000L,
   )
   match verdict {
-    Err(Revoked(_claims)) => assert_true(true)
+    Revoked(_claims) => assert_true(true)
     _ => assert_true(false)
   }
 }
@@ -289,7 +406,7 @@ test "moongard 守恒律: Forge 伪造不动账——UnknownToken, 族谱零增�
   let before = family_records(system).length()
   assert_eq(run_command(Forge, system), Continue)
   assert_eq(family_records(system).length(), before)
-  assert_true(system.store.get("g-ghost") is None)
+  assert_true(system.store.table.get("g-ghost") is None)
 }
 
 ///|

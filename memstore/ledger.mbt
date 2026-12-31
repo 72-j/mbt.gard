@@ -17,16 +17,17 @@ pub impl @moongard.RefreshStore for MemRefreshStore with fn put(
   self,
   jti : String,
   record : @moongard.RefreshRecord,
-) -> Unit {
+) -> Result[Unit, @moongard.StoreError] {
   self.table[jti] = record
+  Ok(())
 }
 
 ///|
 pub impl @moongard.RefreshStore for MemRefreshStore with fn get(
   self,
   jti : String,
-) -> @moongard.RefreshRecord? {
-  self.table.get(jti)
+) -> Result[@moongard.RefreshRecord?, @moongard.StoreError] {
+  Ok(self.table.get(jti))
 }
 
 ///|
@@ -37,20 +38,20 @@ pub impl @moongard.RefreshStore for MemRefreshStore with fn rotate(
   next_jti : String,
   issued_at : Int64,
   expires_at : Int64,
-) -> @moongard.RotateOutcome {
+) -> Result[@moongard.RotateOutcome, @moongard.StoreError] {
   let old = match self.table.get(old_jti) {
     Some(r) => r
-    None => return @moongard.RotateOutcome::Missing
+    None => return Ok(@moongard.RotateOutcome::Missing)
   }
   if old.revoked {
-    return @moongard.RotateOutcome::Revoked(old)
+    return Ok(@moongard.RotateOutcome::Revoked(old))
   }
   if old.used {
     revoke_family_in_table(self, old.family_id)
-    return @moongard.RotateOutcome::Replayed(old.family_id)
+    return Ok(@moongard.RotateOutcome::Replayed(old.family_id))
   }
   if self.table.get(next_jti) is Some(_) {
-    return @moongard.RotateOutcome::NextCollision
+    return Ok(@moongard.RotateOutcome::NextCollision)
   }
   self.table[old_jti] = {
     family_id: old.family_id,
@@ -69,7 +70,7 @@ pub impl @moongard.RefreshStore for MemRefreshStore with fn rotate(
     revoked: false,
   }
   self.table[next_jti] = successor
-  @moongard.RotateOutcome::Rotated(successor)
+  Ok(@moongard.RotateOutcome::Rotated(successor))
 }
 
 ///|
@@ -97,19 +98,25 @@ fn revoke_family_in_table(self : MemRefreshStore, family_id : String) -> Unit {
 pub impl @moongard.RefreshStore for MemRefreshStore with fn revoke_family(
   self,
   family_id : String,
-) -> Unit {
+) -> Result[Unit, @moongard.StoreError] {
   revoke_family_in_table(self, family_id)
+  Ok(())
 }
 
 ///|
 /// 清扫过期记录(返回清除数)——守护进程周期调,防账本无限长。
-/// 注意:按 `now > expires_at` 清除;若配置的 `allowed_drift_ms` 较大,
-/// 调用方应把 sweep 的 `now` 延后到 `expires_at + allowed_drift_ms` 之后,
-/// 否则漂移窗内重放已用票会因记录缺失降级为 UnknownToken(不触发撤族)。
-pub fn MemRefreshStore::sweep(self : MemRefreshStore, now : Int64) -> Int32 {
+/// `sweep_after(now, grace_ms)` 保留 `expires_at + grace_ms` 内的记录;
+/// 建议 grace_ms 取配置的 `allowed_drift_ms`,避免漂移窗内重放已用票
+/// 因记录缺失降级为 UnknownToken(不触发撤族)。
+pub fn MemRefreshStore::sweep_after(
+  self : MemRefreshStore,
+  now : Int64,
+  grace_ms : Int64,
+) -> Int32 {
+  let grace = if grace_ms < 0L { 0L } else { grace_ms }
   let dead : Array[String] = []
   for jti, r in self.table {
-    if now > r.expires_at {
+    if now > r.expires_at + grace {
       dead.push(jti)
     }
   }
@@ -120,33 +127,96 @@ pub fn MemRefreshStore::sweep(self : MemRefreshStore, now : Int64) -> Int32 {
 }
 
 ///|
-/// access 吊销表内存实现:jti → 墓碑。
+/// 无宽限清扫(= `sweep_after(now, 0)`);自定义 drift 请用 `sweep_after`。
+pub fn MemRefreshStore::sweep(self : MemRefreshStore, now : Int64) -> Int32 {
+  self.sweep_after(now, 0L)
+}
+
+///|
+/// access 吊销表内存实现:jti/族号 → 墓碑(带过期时间)。
 pub(all) struct MemRevocationStore {
-  mut tomb : Map[String, Bool]
+  mut tomb : Map[String, Int64]
+  mut families : Map[String, Int64]
 }
 
 ///|
 pub fn MemRevocationStore::new() -> MemRevocationStore {
-  { tomb: Map([]), }
+  { tomb: Map([]), families: Map([]), }
+}
+
+///|
+/// 清扫过期墓碑(返回清除条数)。
+pub fn MemRevocationStore::sweep(
+  self : MemRevocationStore,
+  now : Int64,
+) -> Int32 {
+  let dead_jti : Array[String] = []
+  for jti, exp in self.tomb {
+    if now > exp {
+      dead_jti.push(jti)
+    }
+  }
+  for jti in dead_jti {
+    let _ = self.tomb.remove(jti)
+  }
+  let dead_fam : Array[String] = []
+  for fam, exp in self.families {
+    if now > exp {
+      dead_fam.push(fam)
+    }
+  }
+  for fam in dead_fam {
+    let _ = self.families.remove(fam)
+  }
+  dead_jti.length() + dead_fam.length()
 }
 
 ///|
 pub impl @moongard.RevocationStore for MemRevocationStore with fn revoke(
   self,
   jti : String,
-) -> Unit {
-  self.tomb[jti] = true
+  expires_at : Int64,
+) -> Result[Unit, @moongard.StoreError] {
+  self.tomb[jti] = expires_at
+  Ok(())
 }
 
 ///|
 pub impl @moongard.RevocationStore for MemRevocationStore with fn revoked(
   self,
   jti : String,
-) -> Bool {
-  match self.tomb.get(jti) {
-    Some(_) => true
-    None => false
-  }
+  now : Int64,
+) -> Result[Bool, @moongard.StoreError] {
+  Ok(
+    match self.tomb.get(jti) {
+      Some(exp) => now <= exp
+      None => false
+    },
+  )
+}
+
+///|
+pub impl @moongard.RevocationStore for MemRevocationStore with fn revoke_family(
+  self,
+  family_id : String,
+  expires_at : Int64,
+) -> Result[Unit, @moongard.StoreError] {
+  self.families[family_id] = expires_at
+  Ok(())
+}
+
+///|
+pub impl @moongard.RevocationStore for MemRevocationStore with fn family_revoked(
+  self,
+  family_id : String,
+  now : Int64,
+) -> Result[Bool, @moongard.StoreError] {
+  Ok(
+    match self.families.get(family_id) {
+      Some(exp) => now <= exp
+      None => false
+    },
+  )
 }
 
 ///|
@@ -159,4 +229,9 @@ pub extend MemRefreshStore with @moongard.RefreshStore::{
 }
 
 ///|
-pub extend MemRevocationStore with @moongard.RevocationStore::{revoked, revoke}
+pub extend MemRevocationStore with @moongard.RevocationStore::{
+  revoked,
+  revoke,
+  family_revoked,
+  revoke_family,
+}

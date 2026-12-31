@@ -8,7 +8,7 @@ import {
 // Values
 pub fn issue(GuardConfig, &Signer, Int64, String, TokenType, String) -> Issued
 
-pub fn refresh(GuardConfig, &Signer, &RefreshStore, Int64, String, String) -> Result[Refreshed, RefreshErr]
+pub async fn refresh(GuardConfig, &Signer, &RefreshStore, Int64, String, String) -> Result[Refreshed, RefreshErr]
 
 pub fn verify(GuardConfig, &Signer, Int64, String) -> Result[Claims, VerifyErr]
 
@@ -73,6 +73,7 @@ pub(all) enum GuardErr {
   Verify(VerifyErr)
   Revoked
   Unresolved(String)
+  Store(StoreError)
 }
 pub fn GuardErr::equal(Self, Self) -> Bool
 pub fn GuardErr::not_equal(Self, Self) -> Bool
@@ -94,6 +95,7 @@ pub(all) enum RefreshErr {
   Replayed(String)
   Revoked(Claims)
   NextCollision
+  Store(StoreError)
 }
 pub fn RefreshErr::equal(Self, Self) -> Bool
 pub fn RefreshErr::not_equal(Self, Self) -> Bool
@@ -135,6 +137,14 @@ pub(all) struct SignedPayload {
   payload : Bytes
   mac : Bytes
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum StoreError {
+  Backend(String)
+}
+pub fn StoreError::equal(Self, Self) -> Bool
+pub fn StoreError::not_equal(Self, Self) -> Bool
+pub fn StoreError::to_repr(Self) -> @debug.Repr
 
 pub struct TokenProtocol {
 }
@@ -180,15 +190,17 @@ pub(open) trait Cipher {
 }
 
 pub(open) trait RefreshStore {
-  fn put(Self, String, RefreshRecord) -> Unit
-  fn get(Self, String) -> RefreshRecord?
-  fn rotate(Self, String, String, Int64, Int64) -> RotateOutcome
-  fn revoke_family(Self, String) -> Unit
+  async fn put(Self, String, RefreshRecord) -> Result[Unit, StoreError]
+  async fn get(Self, String) -> Result[RefreshRecord?, StoreError]
+  async fn rotate(Self, String, String, Int64, Int64) -> Result[RotateOutcome, StoreError]
+  async fn revoke_family(Self, String) -> Result[Unit, StoreError]
 }
 
 pub(open) trait RevocationStore {
-  fn revoked(Self, String) -> Bool
-  fn revoke(Self, String) -> Unit
+  async fn revoked(Self, String, Int64) -> Result[Bool, StoreError]
+  async fn revoke(Self, String, Int64) -> Result[Unit, StoreError]
+  async fn family_revoked(Self, String, Int64) -> Result[Bool, StoreError]
+  async fn revoke_family(Self, String, Int64) -> Result[Unit, StoreError]
 }
 
 pub(open) trait Signer {

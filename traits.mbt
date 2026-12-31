@@ -52,26 +52,50 @@ pub(all) enum RotateOutcome {
 }
 
 ///|
-/// refresh 存储面:旋转/重放检测的底座。G0 同步色(memstore G1 即用);
+/// 存储层错误。所有存储 trait 方法以 `Result[_, StoreError]` 上报;
+/// 核心遇错一律 fail-closed(认证/刷新拒绝,不静默放行)。
+#derive(Eq, Debug)
+pub(all) enum StoreError {
+  Backend(String)
+}
+
+///|
+/// refresh 存储面:旋转/重放检测的底座。方法均为 async + Result(远端
+/// 存储不阻塞事件循环,故障有显式错误通道);
 /// `rotate` 与 `revoke_family` 必须由同一线性化状态机实现——单进程存储用
 /// 临界区,多实例存储用事务、Lua 脚本或等价 CAS，核心不再自行拼
 /// `get → mark → put`。`rotate` 返回的 `Rotated` 载荷契约见 `RotateOutcome`。
 pub(open) trait RefreshStore {
-  fn put(Self, jti : String, record : RefreshRecord) -> Unit
-  fn get(Self, jti : String) -> RefreshRecord?
-  fn rotate(
+  async fn put(Self, jti : String, record : RefreshRecord) -> Result[
+    Unit,
+    StoreError,
+  ]
+  async fn get(Self, jti : String) -> Result[RefreshRecord?, StoreError]
+  async fn rotate(
     Self,
     old_jti : String,
     next_jti : String,
     issued_at : Int64,
     expires_at : Int64,
-  ) -> RotateOutcome
-  fn revoke_family(Self, family_id : String) -> Unit
+  ) -> Result[RotateOutcome, StoreError]
+  async fn revoke_family(Self, family_id : String) -> Result[Unit, StoreError]
 }
 
 ///|
-/// 吊销表:access 即时吊销面(登出/被盗)。
+/// 吊销表:access 即时吊销/会话族吊销面。墓碑按 `expires_at` 过期
+/// (由存储自身按 now 判定或清扫),所有方法 async + Result。
 pub(open) trait RevocationStore {
-  fn revoked(Self, jti : String) -> Bool
-  fn revoke(Self, jti : String) -> Unit
+  async fn revoked(Self, jti : String, now : Int64) -> Result[Bool, StoreError]
+  async fn revoke(Self, jti : String, expires_at : Int64) -> Result[
+    Unit,
+    StoreError,
+  ]
+  async fn family_revoked(Self, family_id : String, now : Int64) -> Result[
+    Bool,
+    StoreError,
+  ]
+  async fn revoke_family(Self, family_id : String, expires_at : Int64) -> Result[
+    Unit,
+    StoreError,
+  ]
 }
