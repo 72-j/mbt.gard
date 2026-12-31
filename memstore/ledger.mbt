@@ -103,6 +103,9 @@ pub impl @moongard.RefreshStore for MemRefreshStore with fn revoke_family(
 
 ///|
 /// 清扫过期记录(返回清除数)——守护进程周期调,防账本无限长。
+/// 注意:按 `now > expires_at` 清除;若配置的 `allowed_drift_ms` 较大,
+/// 调用方应把 sweep 的 `now` 延后到 `expires_at + allowed_drift_ms` 之后,
+/// 否则漂移窗内重放已用票会因记录缺失降级为 UnknownToken(不触发撤族)。
 pub fn MemRefreshStore::sweep(self : MemRefreshStore, now : Int64) -> Int32 {
   let dead : Array[String] = []
   for jti, r in self.table {
