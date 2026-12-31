@@ -60,7 +60,7 @@ pub fn audit_collector(log~ : Array[String]) -> (@moongard.AuditEvent) -> Unit {
 
 ///|
 /// 可换装门房:三回调皆函数位,swap_* 运行时一键换装。
-pub(all) struct FlexDoor {
+pub struct FlexDoor {
   mut admit_fn : (String) -> Bool
   mut dispatch_fn : (String, Json) -> Json
   mut audit_fn : (@moongard.AuditEvent) -> Unit

@@ -26,7 +26,7 @@ pub fn mount(config~ : @moongard.GuardConfig, verifier~ : &@moongard.Verifier, r
 // Errors
 
 // Types and methods
-pub(all) struct FlexDoor {
+pub struct FlexDoor {
   mut admit_fn : (String) -> Bool
   mut dispatch_fn : (String, @json.Json) -> @json.Json
   mut audit_fn : (@moongard.AuditEvent) -> Unit

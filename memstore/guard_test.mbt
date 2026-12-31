@@ -42,9 +42,19 @@ fn g2_guard(
     config=g1_config(),
     verifier=g1_signer(),
     revocations~,
-    resolve=fn(name : String) -> DUser? { g2_resolve(name) },
-    dispatch=fn(u : DUser, req : String) { g2_dispatch(u, req) },
-    audit=fn(e : @moongard.AuditEvent) { g2_audit(e) },
+    resolve=fn(name : String) -> Result[DUser?, @moongard.HookError] {
+      Ok(g2_resolve(name))
+    },
+    dispatch=fn(
+      u : DUser,
+      req : String,
+    ) -> Result[String, @moongard.HookError] {
+      Ok(g2_dispatch(u, req))
+    },
+    audit=fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+      g2_audit(e)
+      Ok(())
+    },
   )
 }
 
@@ -142,9 +152,19 @@ async test "G2 匿名 async 钩子字面量:语法探针转正罐" {
     config=g1_config(),
     verifier=g1_signer(),
     revocations=@memstore.MemRevocationStore::new(),
-    resolve=fn(name : String) -> DUser? { Some({ name, }) },
-    dispatch=fn(u : DUser, _req : String) -> String { "\{u.name}!" },
-    audit=fn(e : @moongard.AuditEvent) -> Unit { g2_log.events.push(e) },
+    resolve=fn(name : String) -> Result[DUser?, @moongard.HookError] {
+      Ok(Some({ name, }))
+    },
+    dispatch=fn(
+      u : DUser,
+      _req : String,
+    ) -> Result[String, @moongard.HookError] {
+      Ok("\{u.name}!")
+    },
+    audit=fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+      g2_log.events.push(e)
+      Ok(())
+    },
   )
   let token = g2_login("jti-a5")
   let out = door.run(1000000L, token.token, "yo")
@@ -162,8 +182,15 @@ async test "G2 初级方言:audit 可省(吞流 no-op),五参起步" {
     config=g1_config(),
     verifier=g1_signer(),
     revocations=@memstore.MemRevocationStore::new(),
-    resolve=fn(name : String) -> DUser? { Some({ name, }) },
-    dispatch=fn(u : DUser, _req : String) -> String { "\{u.name}:ok" },
+    resolve=fn(name : String) -> Result[DUser?, @moongard.HookError] {
+      Ok(Some({ name, }))
+    },
+    dispatch=fn(
+      u : DUser,
+      _req : String,
+    ) -> Result[String, @moongard.HookError] {
+      Ok("\{u.name}:ok")
+    },
   )
   let token = g2_login("jti-a6")
   let out = door.run(1000000L, token.token, "hi")
@@ -219,9 +246,19 @@ async test "G2 协议换挡:自定义信封仍走核心验签与 claims 链" {
     config=g1_config(),
     verifier=g1_signer(),
     revocations=@memstore.MemRevocationStore::new(),
-    resolve=fn(name : String) -> DUser? { Some({ name, }) },
-    dispatch=fn(u : DUser, _req : String) -> String { "\{u.name}:ok" },
-    audit=fn(e : @moongard.AuditEvent) { g2_audit(e) },
+    resolve=fn(name : String) -> Result[DUser?, @moongard.HookError] {
+      Ok(Some({ name, }))
+    },
+    dispatch=fn(
+      u : DUser,
+      _req : String,
+    ) -> Result[String, @moongard.HookError] {
+      Ok("\{u.name}:ok")
+    },
+    audit=fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+      g2_audit(e)
+      Ok(())
+    },
     protocol=PrefixProtocol::{ prefix: "v2|", },
   )
   let token = g2_login("jti-prefix")
@@ -240,9 +277,19 @@ async test "G2 协议伪造:只能交待验载荷,核心 BadMac 拒" {
     config=g1_config(),
     verifier=g1_signer(),
     revocations=@memstore.MemRevocationStore::new(),
-    resolve=fn(name : String) -> DUser? { Some({ name, }) },
-    dispatch=fn(u : DUser, _req : String) -> String { u.name },
-    audit=fn(e : @moongard.AuditEvent) { g2_audit(e) },
+    resolve=fn(name : String) -> Result[DUser?, @moongard.HookError] {
+      Ok(Some({ name, }))
+    },
+    dispatch=fn(
+      u : DUser,
+      _req : String,
+    ) -> Result[String, @moongard.HookError] {
+      Ok(u.name)
+    },
+    audit=fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+      g2_audit(e)
+      Ok(())
+    },
     protocol=ForgeProtocol::{ },
   )
   let out = door.run(1000000L, "any-credential-string", "hi")
@@ -260,9 +307,19 @@ async test "G2 协议换型:有效 refresh 票过 access 门仍 WrongType" {
     config=g1_config(),
     verifier=g1_signer(),
     revocations=@memstore.MemRevocationStore::new(),
-    resolve=fn(name : String) -> DUser? { Some({ name, }) },
-    dispatch=fn(u : DUser, _req : String) -> String { u.name },
-    audit=fn(e : @moongard.AuditEvent) { g2_audit(e) },
+    resolve=fn(name : String) -> Result[DUser?, @moongard.HookError] {
+      Ok(Some({ name, }))
+    },
+    dispatch=fn(
+      u : DUser,
+      _req : String,
+    ) -> Result[String, @moongard.HookError] {
+      Ok(u.name)
+    },
+    audit=fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+      g2_audit(e)
+      Ok(())
+    },
     protocol=PrefixProtocol::{ prefix: "v2|", },
   )
   let refresh = @moongard.issue(
@@ -335,4 +392,91 @@ async test "G2 drift 自定义:漂移窗随配置移动" {
   assert_true(
     @moongard.verify(loose, signer, 1120001L, issued.token) is Err(Expired(_)),
   )
+}
+
+///|
+async test "G2 resolve 钩子错误:显式 GuardErr 且审计 hook_error" {
+  g2_log.events.clear()
+  let door = @moongard.Guard::new(
+    config=g1_config(),
+    verifier=g1_signer(),
+    revocations=@memstore.MemRevocationStore::new(),
+    resolve=fn(_name : String) -> Result[DUser?, @moongard.HookError] {
+      Err(@moongard.HookError::Failed("db down"))
+    },
+    dispatch=fn(
+      _u : DUser,
+      _req : String,
+    ) -> Result[String, @moongard.HookError] {
+      Ok("should-not-run")
+    },
+    audit=fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+      g2_log.events.push(e)
+      Ok(())
+    },
+  )
+  let token = g2_login("jti-he1")
+  let out = door.run(1000000L, token.token, "hi")
+  assert_true(out is Err(@moongard.GuardErr::Resolve(_)))
+  assert_eq(g2_log.events.length(), 3)
+  assert_eq(g2_log.events[2].stage, "resolve")
+  assert_false(g2_log.events[2].ok)
+  assert_eq(g2_log.events[2].detail, "hook_error")
+}
+
+///|
+async test "G2 dispatch 钩子错误:显式 GuardErr 且审计 hook_error" {
+  g2_log.events.clear()
+  let door = @moongard.Guard::new(
+    config=g1_config(),
+    verifier=g1_signer(),
+    revocations=@memstore.MemRevocationStore::new(),
+    resolve=fn(name : String) -> Result[DUser?, @moongard.HookError] {
+      Ok(Some({ name, }))
+    },
+    dispatch=fn(
+      _u : DUser,
+      _req : String,
+    ) -> Result[String, @moongard.HookError] {
+      Err(@moongard.HookError::Failed("boom"))
+    },
+    audit=fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+      g2_log.events.push(e)
+      Ok(())
+    },
+  )
+  let token = g2_login("jti-he2")
+  let out = door.run(1000000L, token.token, "hi")
+  assert_true(out is Err(@moongard.GuardErr::Dispatch(_)))
+  assert_eq(g2_log.events.length(), 4)
+  assert_eq(g2_log.events[3].stage, "dispatch")
+  assert_false(g2_log.events[3].ok)
+  assert_eq(g2_log.events[3].detail, "hook_error")
+}
+
+///|
+async test "G2 audit 钩子错误:fail-closed 且 dispatch 不执行" {
+  let hits : Array[String] = []
+  let door = @moongard.Guard::new(
+    config=g1_config(),
+    verifier=g1_signer(),
+    revocations=@memstore.MemRevocationStore::new(),
+    resolve=fn(name : String) -> Result[DUser?, @moongard.HookError] {
+      Ok(Some({ name, }))
+    },
+    dispatch=fn(
+      _u : DUser,
+      _req : String,
+    ) -> Result[String, @moongard.HookError] {
+      hits.push("dispatched")
+      Ok("ok")
+    },
+    audit=fn(_e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
+      Err(@moongard.HookError::Failed("audit sink down"))
+    },
+  )
+  let token = g2_login("jti-he3")
+  let out = door.run(1000000L, token.token, "hi")
+  assert_true(out is Err(@moongard.GuardErr::Audit(_)))
+  assert_eq(hits.length(), 0)
 }

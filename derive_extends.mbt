@@ -72,3 +72,9 @@ pub extend SessionIssued with Eq::{not_equal, equal}
 
 ///|
 pub extend SessionIssued with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+pub extend HookError with Eq::{not_equal, equal}
+
+///|
+pub extend HookError with @moonbitlang/core/debug.Debug::{to_repr}

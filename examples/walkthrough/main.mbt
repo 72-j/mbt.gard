@@ -49,18 +49,22 @@ async fn main {
     config~,
     verifier=signer,
     revocations~,
-    resolve=fn(sub : String) -> String? {
+    resolve=fn(sub : String) -> Result[String?, @moongard.HookError] {
       if sub == "alice" {
-        Some(sub)
+        Ok(Some(sub))
       } else {
-        None
+        Ok(None)
       }
     },
-    dispatch=fn(u : String, req : String) -> String {
-      "已为 \{u} 处理:\{req}"
+    dispatch=fn(
+      u : String,
+      req : String,
+    ) -> Result[String, @moongard.HookError] {
+      Ok("已为 \{u} 处理:\{req}")
     },
-    audit=fn(e : @moongard.AuditEvent) -> Unit {
+    audit=fn(e : @moongard.AuditEvent) -> Result[Unit, @moongard.HookError] {
       println("  audit[\{e.stage}] ok=\{e.ok} \{e.detail}")
+      Ok(())
     },
   )
   match door.run(2000L, access.token, "读空间 doc1") {

@@ -108,8 +108,15 @@ async fn guard_scene(
     config=hd_config(),
     verifier~,
     revocations~,
-    resolve=fn(sub : String) -> String? { Some(sub) },
-    dispatch=fn(sub : String, _req : String) -> String { "为 \{sub} 服务" },
+    resolve=fn(sub : String) -> Result[String?, @moongard.HookError] {
+      Ok(Some(sub))
+    },
+    dispatch=fn(
+      sub : String,
+      _req : String,
+    ) -> Result[String, @moongard.HookError] {
+      Ok("为 \{sub} 服务")
+    },
   )
   let issued = @moongard.issue(
     hd_config(),

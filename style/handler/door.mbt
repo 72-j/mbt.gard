@@ -29,15 +29,23 @@ pub fn mount(
     config~,
     verifier~,
     revocations~,
-    resolve=async fn(sub : String) -> String? {
+    resolve=async fn(sub : String) -> Result[String?, @moongard.HookError] {
       match handler.admit(sub) {
-        true => Some(sub)
-        false => None
+        true => Ok(Some(sub))
+        false => Ok(None)
       }
     },
-    dispatch=async fn(sub : String, req : Json) -> Json {
-      handler.dispatch(sub, req)
+    dispatch=async fn(
+      sub : String,
+      req : Json,
+    ) -> Result[Json, @moongard.HookError] {
+      Ok(handler.dispatch(sub, req))
     },
-    audit=async fn(e : @moongard.AuditEvent) -> Unit { handler.audit(e) },
+    audit=async fn(
+      e : @moongard.AuditEvent,
+    ) -> Result[Unit, @moongard.HookError] {
+      handler.audit(e)
+      Ok(())
+    },
   )
 }

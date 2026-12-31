@@ -1,15 +1,26 @@
 // guard.mbt — G2 管线:四段 runner(verify→revocation→resolve→dispatch)
 // D-G4/D-G13:段间纯值,Guard 单构造点收拢;hooks 全 async 型、核心零依赖
-// (D-G12 案A);audit 不可失败(D-G11);业务错归 TResp,本面只管认证拒。
+// (D-G12 案A);hooks 错误显式 Result,统一 fail-closed;业务错归 TResp。
 
 ///|
-/// 守护拒错(认证面)。
+/// 钩子错误:消费方 resolve/dispatch/audit 钩子失败时显式返回,管线
+/// fail-closed(拒绝并落审计,不吞不静默放行)。
+#derive(Eq, Debug)
+pub(all) enum HookError {
+  Failed(String)
+}
+
+///|
+/// 守护拒错(认证/管线面)。
 #derive(Eq, Debug)
 pub(all) enum GuardErr {
   Verify(VerifyErr)
   Revoked
   Unresolved(String)
   Store(StoreError)
+  Resolve(HookError)
+  Dispatch(HookError)
+  Audit(HookError)
 }
 
 ///|
@@ -56,30 +67,28 @@ pub impl AuthProtocol for TokenProtocol with fn extract(
 
 ///|
 /// 单构造点(D-G13):三钩子由消费方注入;主体型 TSubj 泛型——框架
-/// 不假设任何用户库(Resolver 消费方实现,茗篇 §2.6)。
-pub(all) struct Guard[TSubj, TReq, TResp] {
+/// 不假设任何用户库。字段私有(不透明),外部只能经 `Guard::new` 构造。
+pub struct Guard[TSubj, TReq, TResp] {
   config : GuardConfig
   verifier : &Verifier
   revocations : &RevocationStore
   protocol : &AuthProtocol
-  resolve : async (String) -> TSubj?
-  dispatch : async (TSubj, TReq) -> TResp
-  /// 审计沉没槽:None = 吞流(D-G11 合法沉没)——缺席表示,不造空 async
-  /// 函数(空体字面量吃 [0067],deny-warn 门下即红)。
-  audit : (async (AuditEvent) -> Unit)?
+  resolve : async (String) -> Result[TSubj?, HookError]
+  dispatch : async (TSubj, TReq) -> Result[TResp, HookError]
+  /// 审计沉没槽:None = 吞流(D-G11 合法沉没);Some 失败时 fail-closed。
+  audit : (async (AuditEvent) -> Result[Unit, HookError])?
 }
 
 ///|
-/// 初级方言(D-G17):全标签实参 + audit 可省——省略即吞流形 no-op
-/// (D-G11 的合法沉没),初级三钩起步,进阶再挂 audit=。
+/// 初级方言(D-G17):全标签实参 + audit 可省——省略即吞流形 no-op;
 /// protocol 可省——省略即缺省 bearer token(D-G19)。
 pub fn[TSubj, TReq, TResp] Guard::new(
   config~ : GuardConfig,
   verifier~ : &Verifier,
   revocations~ : &RevocationStore,
-  resolve~ : async (String) -> TSubj?,
-  dispatch~ : async (TSubj, TReq) -> TResp,
-  audit? : async (AuditEvent) -> Unit,
+  resolve~ : async (String) -> Result[TSubj?, HookError],
+  dispatch~ : async (TSubj, TReq) -> Result[TResp, HookError],
+  audit? : async (AuditEvent) -> Result[Unit, HookError],
   protocol? : &AuthProtocol,
 ) -> Guard[TSubj, TReq, TResp] {
   let protocol : &AuthProtocol = match protocol {
@@ -90,15 +99,26 @@ pub fn[TSubj, TReq, TResp] Guard::new(
 }
 
 ///|
-/// 审计发射单点:None = 吞流(D-G11 合法沉没),Some 直发。体内有 async
-/// 调用,自身不触 [0067];管线发射不再构造空 async 函数。
+/// 审计发射单点:None = 吞流(Ok),Some 直发且错误显式返回。
 async fn[TSubj, TReq, TResp] Guard::audit_emit(
   self : Guard[TSubj, TReq, TResp],
   event : AuditEvent,
-) -> Unit {
+) -> Result[Unit, HookError] {
   match self.audit {
     Some(emit) => emit(event)
-    None => ()
+    None => Ok(())
+  }
+}
+
+///|
+/// 发射并转成 GuardErr:审计失败即 fail-closed。
+async fn[TSubj, TReq, TResp] Guard::emit_checked(
+  self : Guard[TSubj, TReq, TResp],
+  event : AuditEvent,
+) -> Result[Unit, GuardErr] {
+  match self.audit_emit(event) {
+    Ok(_) => Ok(())
+    Err(e) => Err(GuardErr::Audit(e))
   }
 }
 
@@ -132,7 +152,7 @@ fn verify_claims(e : VerifyErr) -> Claims? {
 
 ///|
 /// access 门 runner:verify → 吊销核 → resolve → dispatch,段段审计
-/// (fail 即短路,拒因落审计;成功路四行全 ok)。
+/// (fail 即短路,拒因落审计;任何钩子/审计失败均 fail-closed)。
 pub async fn[TSubj, TReq, TResp] Guard::run(
   self : Guard[TSubj, TReq, TResp],
   now : Int64,
@@ -157,44 +177,60 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
         Some(c) => (c.sub, c.jti)
         None => ("", "")
       }
-      let _ = self.audit_emit({
-        stage: "verify",
-        sub,
-        jti,
-        ok: false,
-        detail: verify_detail(e),
-      })
+      match
+        self.emit_checked({
+          stage: "verify",
+          sub,
+          jti,
+          ok: false,
+          detail: verify_detail(e),
+        }) {
+        Ok(_) => ()
+        Err(audit_err) => return Err(audit_err)
+      }
       return Err(GuardErr::Verify(e))
     }
   }
-  self.audit_emit({
-    stage: "verify",
-    sub: claims.sub,
-    jti: claims.jti,
-    ok: true,
-    detail: "",
-  })
+  match
+    self.emit_checked({
+      stage: "verify",
+      sub: claims.sub,
+      jti: claims.jti,
+      ok: true,
+      detail: "",
+    }) {
+    Ok(_) => ()
+    Err(audit_err) => return Err(audit_err)
+  }
   let revoked = match self.revocations.revoked(claims.jti, now) {
     Ok(b) => b
     Err(e) => {
-      self.audit_emit({
-        stage: "revocation",
-        sub: claims.sub,
-        jti: claims.jti,
-        ok: false,
-        detail: "store_error",
-      })
+      match
+        self.emit_checked({
+          stage: "revocation",
+          sub: claims.sub,
+          jti: claims.jti,
+          ok: false,
+          detail: "store_error",
+        }) {
+        Ok(_) => ()
+        Err(audit_err) => return Err(audit_err)
+      }
       return Err(GuardErr::Store(e))
     }
   }
   if revoked {
-    self.audit_emit({
-      stage: "revocation",
-      sub: claims.sub,
-      jti: claims.jti,
-      ok: false,
-      detail: "revoked",
-    })
+    match
+      self.emit_checked({
+        stage: "revocation",
+        sub: claims.sub,
+        jti: claims.jti,
+        ok: false,
+        detail: "revoked",
+      }) {
+      Ok(_) => ()
+      Err(audit_err) => return Err(audit_err)
+    }
     return Err(GuardErr::Revoked)
   }
   let family_revoked = if claims.sid == "" {
@@ -203,62 +239,116 @@ pub async fn[TSubj, TReq, TResp] Guard::run(
     match self.revocations.family_revoked(claims.sid, now) {
       Ok(b) => b
       Err(e) => {
-        self.audit_emit({
-          stage: "revocation",
-          sub: claims.sub,
-          jti: claims.jti,
-          ok: false,
-          detail: "store_error",
-        })
+        match
+          self.emit_checked({
+            stage: "revocation",
+            sub: claims.sub,
+            jti: claims.jti,
+            ok: false,
+            detail: "store_error",
+          }) {
+          Ok(_) => ()
+          Err(audit_err) => return Err(audit_err)
+        }
         return Err(GuardErr::Store(e))
       }
     }
   }
   if family_revoked {
-    self.audit_emit({
-      stage: "revocation",
-      sub: claims.sub,
-      jti: claims.jti,
-      ok: false,
-      detail: "family_revoked",
-    })
-    return Err(GuardErr::Revoked)
-  }
-  self.audit_emit({
-    stage: "revocation",
-    sub: claims.sub,
-    jti: claims.jti,
-    ok: true,
-    detail: "",
-  })
-  let subject = match (self.resolve)(claims.sub) {
-    Some(s) => s
-    None => {
-      self.audit_emit({
-        stage: "resolve",
+    match
+      self.emit_checked({
+        stage: "revocation",
         sub: claims.sub,
         jti: claims.jti,
         ok: false,
-        detail: "unresolved",
-      })
+        detail: "family_revoked",
+      }) {
+      Ok(_) => ()
+      Err(audit_err) => return Err(audit_err)
+    }
+    return Err(GuardErr::Revoked)
+  }
+  match
+    self.emit_checked({
+      stage: "revocation",
+      sub: claims.sub,
+      jti: claims.jti,
+      ok: true,
+      detail: "",
+    }) {
+    Ok(_) => ()
+    Err(audit_err) => return Err(audit_err)
+  }
+  let subject = match (self.resolve)(claims.sub) {
+    Ok(Some(s)) => s
+    Ok(None) => {
+      match
+        self.emit_checked({
+          stage: "resolve",
+          sub: claims.sub,
+          jti: claims.jti,
+          ok: false,
+          detail: "unresolved",
+        }) {
+        Ok(_) => ()
+        Err(audit_err) => return Err(audit_err)
+      }
       return Err(GuardErr::Unresolved(claims.sub))
     }
+    Err(hook_err) => {
+      match
+        self.emit_checked({
+          stage: "resolve",
+          sub: claims.sub,
+          jti: claims.jti,
+          ok: false,
+          detail: "hook_error",
+        }) {
+        Ok(_) => ()
+        Err(audit_err) => return Err(audit_err)
+      }
+      return Err(GuardErr::Resolve(hook_err))
+    }
   }
-  self.audit_emit({
-    stage: "resolve",
-    sub: claims.sub,
-    jti: claims.jti,
-    ok: true,
-    detail: "",
-  })
-  let resp = (self.dispatch)(subject, req)
-  self.audit_emit({
-    stage: "dispatch",
-    sub: claims.sub,
-    jti: claims.jti,
-    ok: true,
-    detail: "",
-  })
+  match
+    self.emit_checked({
+      stage: "resolve",
+      sub: claims.sub,
+      jti: claims.jti,
+      ok: true,
+      detail: "",
+    }) {
+    Ok(_) => ()
+    Err(audit_err) => return Err(audit_err)
+  }
+  let resp = match (self.dispatch)(subject, req) {
+    Ok(resp) => resp
+    Err(hook_err) => {
+      match
+        self.emit_checked({
+          stage: "dispatch",
+          sub: claims.sub,
+          jti: claims.jti,
+          ok: false,
+          detail: "hook_error",
+        }) {
+        Ok(_) => ()
+        Err(audit_err) => return Err(audit_err)
+      }
+      return Err(GuardErr::Dispatch(hook_err))
+    }
+  }
+  match
+    self.emit_checked({
+      stage: "dispatch",
+      sub: claims.sub,
+      jti: claims.jti,
+      ok: true,
+      detail: "",
+    }) {
+    Ok(_) => ()
+    Err(audit_err) => return Err(audit_err)
+  }
   Ok(resp)
 }
 
