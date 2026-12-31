@@ -356,3 +356,11 @@ test "G0 claims 整数解析:严格整数/精度保持/小数与溢出拒" {
   assert_true(parse_json_i64("+1") is None)
   assert_true(parse_json_i64("") is None)
 }
+
+///|
+test "G0 claims 反解:重复键拒" {
+  let dup = @utf8.encode(
+    "{\"sub\":\"a\",\"sub\":\"b\",\"iss\":\"i\",\"aud\":\"u\",\"iat\":1,\"exp\":2,\"typ\":\"access\",\"jti\":\"j\"}",
+  )
+  assert_true(claims_of_wire(dup) is None)
+}

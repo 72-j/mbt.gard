@@ -159,7 +159,7 @@ pub fn verify_for(
 }
 
 ///|
-/// 首点分段;余点交给 b64url 字符集校验兜底('.' 不在字母表 → Malformed)。
+/// 末点分段;前段余点交给 b64url 字符集校验兜底('.' 不在字母表 → Malformed)。
 fn split_dot(token : String) -> (String, String)? {
   let n = token.length()
   let mut dot = -1
@@ -261,6 +261,7 @@ fn hex4(v : Int32) -> String {
 fn claims_of_wire(payload : Bytes) -> Claims? {
   let parsed = @json.parse(
     @utf8.decode_lossy(payload),
+    reject_duplicate_keys=true,
     preserve_number_repr=true,
   ) catch {
     _ => return None
