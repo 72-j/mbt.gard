@@ -118,6 +118,8 @@ match @moongard.refresh(config, signer, signer, store, now, old_token, "jti-new"
 | `Expired(claims)` | 过期或 `exp <= iat` 畸形时间窗(带 claims 供审计) | access → 引导刷新;refresh → 回登录 |
 | `NotYetValid(claims)` | 生效未到(未来票) | 查两端时钟 |
 | `WrongIssuer / WrongAudience` | iss/aud 不配 | 多系统混用票,配置错了 |
+| `IssueErr::EmptySub / EmptyJti / EmptySid` | 签发入参含空 sub/jti/sid | 检查调用方注入值(issue/issue_with_sid/issue_session) |
+| `IssueErr::Store(StoreError)` | 会话签发入账失败(如 jti 已存在 `Conflict`) | 换 jti 重试/查存储;不覆盖原记录 |
 | `RefreshErr::Store(StoreError)` | 存储后端故障 | fail-closed;可重试/告警,勿吞 |
 | `RefreshErr::Issue(IssueErr)` | 签发入参或后继 family_id 非法 | 检查注入的 jti/family |
 | `RefreshErr::RevokeFailed(errors)` | 重放时撤 access 族失败 | 吊销存储故障;可幂等重试 |
